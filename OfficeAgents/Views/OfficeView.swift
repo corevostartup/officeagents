@@ -875,6 +875,7 @@ struct OfficeView: View {
          (nil, "", [], false, [], false, Date())]
     @State private var copiedTaskID: UUID?
     @State private var copiedConclusionID: UUID?
+    @State private var expandedRequestTaskID: UUID?
     @State private var copiedCEOMissionID: UUID?
     /// Detalhes/log da tarefa aberta (agente + tarefa), ao vivo.
     @State private var taskDetailsAgentID: UUID?
@@ -6038,6 +6039,35 @@ struct OfficeView: View {
                        } ?? "")
                      + (task.delegatedFrom.map { " · delegada de \($0)" } ?? ""))
                     .font(.system(size: 10)).foregroundStyle(Theme.muted)
+                // Pedido/prompt inteiro em área pequena expansível:
+                // pedido longo não polui; horário de entrada visível.
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text("PEDIDO · entrou às \(task.createdAt.formatted(date: .omitted, time: .standard))")
+                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .foregroundStyle(color)
+                        Spacer(minLength: 0)
+                        Button {
+                            expandedRequestTaskID =
+                                expandedRequestTaskID == task.id ? nil : task.id
+                        } label: {
+                            Label(expandedRequestTaskID == task.id ? "Contrair" : "Expandir",
+                                  systemImage: expandedRequestTaskID == task.id
+                                      ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        .buttonStyle(.plain).foregroundStyle(color)
+                        .help("Mostrar/ocultar o pedido inteiro")
+                    }
+                    Text(task.instruction)
+                        .font(.system(size: 11)).foregroundStyle(Theme.text)
+                        .lineLimit(expandedRequestTaskID == task.id ? nil : 3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.panelLight, in: RoundedRectangle(cornerRadius: 9))
                 if let link = ceoMissionLinkText(task) {
                     Text(link)
                         .font(.system(size: 11, weight: .semibold))

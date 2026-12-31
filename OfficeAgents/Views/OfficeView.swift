@@ -8390,6 +8390,12 @@ struct APIEditor: View {
     @State private var testResult = ""
     @State private var testing = false
     @State private var showingAPIInfo = false
+    @State private var brainHealthLabel = ""
+
+    /// Obsidian/Cérebro não é API de rede: editor próprio, só
+    /// o diretório do cofre. Nada de URL, autenticação, chave,
+    /// OAuth ou teste de conexão genérico nesta tela.
+    private var isObsidianBrain: Bool { baseURL.contains("obsidian://") }
 
     /// (i) informativo: processo de uso curto e objetivo.
     /// Padrão para toda API, inclusive as novas.
@@ -8419,12 +8425,13 @@ struct APIEditor: View {
         } else if url.contains("stability") {
             specific = "Gera música (créditos). Pegue a chave nos links e cole no campo de chave."
         } else if url.contains("obsidian://") {
-            specific = "Cérebro da empresa: você só adiciona o diretório do cofre (ou aceita o padrão no Drive da empresa). Os agentes navegam nas memórias, lembram habilidades/regras/tarefas e você vê o grafo na tela Cérebro; o mesmo cofre abre no Obsidian."
+            specific = "Você só aponta o diretório do cofre (ou aceita o padrão). Os agentes lembram tarefas, habilidades e regras e acessam a memória uns dos outros; o grafo abre na tela Cérebro e o mesmo cofre abre no Obsidian. Sem chave."
         } else if url.contains("ffmpeg") || name.lowercased().contains("ffmpeg") {
             specific = "Edição de vídeo local: o agente manda cenas/tempos/narração e o MP4 pronto cai no Drive. Sem chave."
         } else {
             specific = "API externa reutilizável pelos agentes vinculados."
         }
+        if isObsidianBrain { return specific }
         return specific + "\n1. Se pedir chave/token, pegue nos links oficiais desta tela. 2. Cole no campo de chave (fica no cofre, nunca vai ao modelo). 3. Marque os agentes vinculados. 4. Salve. 5. Peça a tarefa ao agente — ele usa a API sozinho."
     }
     private let draftID: UUID
@@ -8461,9 +8468,11 @@ struct APIEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            AppPanelHeader(icon: "key.fill",
+            AppPanelHeader(icon: isObsidianBrain ? "brain.head.profile" : "key.fill",
                            title: (api == nil || isPreset) ? "Adicionar API" : "Editar API",
-                           subtitle: "API externa reutilizável, vinculável aos agentes",
+                           subtitle: isObsidianBrain
+                               ? "Cérebro da empresa — só o diretório do cofre"
+                               : "API externa reutilizável, vinculável aos agentes",
                            onClose: onClose)
                 .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 12)
             ThinScrollView {
@@ -8487,14 +8496,21 @@ struct APIEditor: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(Theme.panelLight, in: RoundedRectangle(cornerRadius: 9))
                     }
-                    field("Nome") {
-                        TextField("ex.: Clima, CRM, Estoque…", text: $name).textFieldStyle(AppTextFieldStyle())
+                    if isObsidianBrain {
+                        Text("Memória da empresa num cofre local: agentes lembram tarefas, habilidades e regras e acessam a memória uns dos outros. Você vê tudo conectado na tela Cérebro.")
+                            .font(.system(size: 12)).foregroundStyle(Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        field("Nome") {
+                            TextField("ex.: Clima, CRM, Estoque…", text: $name).textFieldStyle(AppTextFieldStyle())
+                        }
+                        field("Descrição — o que a API faz (o agente lê isto)") {
+                            MultilineTextField(placeholder: "ex.: Consulta previsão do tempo por cidade",
+                                               text: $apiDescription, minLines: 2, maxLines: 4)
+                        }
                     }
-                    field("Descrição — o que a API faz (o agente lê isto)") {
-                        MultilineTextField(placeholder: "ex.: Consulta previsão do tempo por cidade",
-                                           text: $apiDescription, minLines: 2, maxLines: 4)
-                    }
-                    if let links = ExternalAPIConfig.helpLinks(forBaseURL: baseURL) {
+                    if !isObsidianBrain,
+                       let links = ExternalAPIConfig.helpLinks(forBaseURL: baseURL) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("CONECTAR — LINKS OFICIAIS").font(.system(size: 10, weight: .bold, design: .monospaced))
                                 .foregroundStyle(Theme.muted)
@@ -8515,8 +8531,8 @@ struct APIEditor: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    if baseURL.contains("obsidian://") {
-                        field("Diretório do cofre (só isto)") {
+                    if isObsidianBrain {
+                        field("Diretório do cofre") {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(store.brainVaultPathDisplay)
                                     .font(.system(size: 11, design: .monospaced))
@@ -8532,6 +8548,7 @@ struct APIEditor: View {
                                         if panel.runModal() == .OK,
                                            let url = panel.url {
                                             store.setBrainVaultPath(url.path)
+                                            brainHealthLabel = store.brainHealth().label
                                         }
                                     }
                                     .buttonStyle(ChromeButton())
@@ -8547,9 +8564,15 @@ struct APIEditor: View {
                                 Text("Sem escolher, o cofre nasce em Cerebro/ dentro do Drive desta empresa. Um cofre por empresa; nada de chave.")
                                     .font(.system(size: 11))
                                     .foregroundStyle(Theme.muted)
+                                Label("Saúde do cofre: \(brainHealthLabel)",
+                                      systemImage: "checkmark.circle.fill")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(Theme.accent)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         }
                     }
+                    if !isObsidianBrain {
                     field("URL base / endpoint") {
                         TextField("https://api.exemplo.com/v1", text: $baseURL).textFieldStyle(AppTextFieldStyle())
                     }
@@ -8604,6 +8627,7 @@ struct APIEditor: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
+                    }
                     Toggle("API ativa", isOn: $isEnabled).font(.system(size: 13))
                     Divider().overlay(Theme.line)
                     HStack {
@@ -8657,6 +8681,9 @@ struct APIEditor: View {
         .foregroundStyle(Theme.text)
         .onAppear {
             hasSavedKey = api != nil && KeychainStore.load(for: draftID) != nil
+            if isObsidianBrain {
+                brainHealthLabel = store.brainHealth().label
+            }
         }
     }
 

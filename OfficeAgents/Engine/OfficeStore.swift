@@ -1221,19 +1221,29 @@ refresh()
         // como Flow/FFmpeg: cadastro existente do Diretor é
         // vinculado a todos uma única vez; se não houver, entra
         // o preset. Excluir depois não volta (marcador).
-        let ggufSeedKey = companyKey("voiceStudioGGUFSeeded.v1")
+        // v2: a v1 vinculava só o primeiro cadastro 3900 e o
+        // cartão exigia o nome curto inteiro na tarefa ("gguf"
+        // sozinho não chamava) — Max seguiu sem vínculo e sem
+        // cartão. Agora TODOS os cadastros GGUF (duplicado
+        // inclusive) vinculam a todos uma vez.
+        let ggufSeedKey = companyKey("voiceStudioGGUFSeeded.v2")
         if !UserDefaults.standard.bool(forKey: ggufSeedKey) {
-            let gguf = apis.first(where: {
+            var ggufs = apis.filter {
                 $0.baseURL.contains("127.0.0.1:3900")
-            }) ?? ExternalAPIConfig.voiceStudioGGUF
-            if !apis.contains(where: { $0.id == gguf.id }) {
-                apis.insert(gguf, at: 0)
+                    || $0.name.lowercased().contains("gguf")
             }
-            for actor in engine.actors
-            where !actor.agent.apiIDs.contains(gguf.id) {
-                var agent = actor.agent
-                agent.apiIDs.append(gguf.id)
-                engine.edit(agent)
+            if ggufs.isEmpty {
+                let preset = ExternalAPIConfig.voiceStudioGGUF
+                apis.insert(preset, at: 0)
+                ggufs = [preset]
+            }
+            for gguf in ggufs {
+                for actor in engine.actors
+                where !actor.agent.apiIDs.contains(gguf.id) {
+                    var agent = actor.agent
+                    agent.apiIDs.append(gguf.id)
+                    engine.edit(agent)
+                }
             }
             UserDefaults.standard.set(true, forKey: ggufSeedKey)
             saveAPIsAndSkills()
@@ -1563,6 +1573,11 @@ refresh()
         if let obsidian = brainAPI,
            !agent.apiIDs.contains(obsidian.id) {
             agent.apiIDs.append(obsidian.id)
+        }
+        for gguf in apis where (gguf.baseURL.contains("127.0.0.1:3900")
+            || gguf.name.lowercased().contains("gguf"))
+            && !agent.apiIDs.contains(gguf.id) {
+            agent.apiIDs.append(gguf.id)
         }
         engine.add(agent)
         ensureBrainVault()
@@ -6373,6 +6388,52 @@ refresh()
         return nil
     }
 
+    /// Texto normalizado p/ casar nome de API: minúsculas, sem
+    /// acento, só letras/números/espaço.
+    private func normalizedAPIText(_ value: String) -> String {
+        value.folding(options: [.diacriticInsensitive, .caseInsensitive],
+                      locale: Locale(identifier: "pt_BR"))
+            .lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+    }
+
+    /// A tarefa pede esta API? Nome curto inteiro, todos os
+    /// tokens do nome curto em qualquer ordem, ou um token
+    /// distintivo único desta API ("gguf", "flow", "kokoro")
+    /// citado sozinho. Nome divergente/abreviado não pode
+    /// deixar o agente sem vínculo e sem cartão.
+    private func instructionAsksAPI(_ api: ExternalAPIConfig,
+                                    instruction: String) -> Bool {
+        let text = " " + normalizedAPIText(instruction) + " "
+        let generic: Set<String> = [
+            "api", "local", "voz", "leve", "nao", "comercial",
+            "empresa", "diretor", "gerar", "imagem", "video",
+            "publicar", "canal", "memoria", "cerebro", "edicao",
+            "narracao", "musica", "gratis", "gratuita", "sistema",
+        ]
+        let shortName = api.name.components(separatedBy: "·").first ?? api.name
+        let shortTokens = normalizedAPIText(shortName)
+            .split(separator: " ").map(String.init)
+            .filter { $0.count >= 3 && !generic.contains($0) }
+        if !shortTokens.isEmpty,
+           shortTokens.allSatisfy({ text.contains(" \($0) ") }) {
+            return true
+        }
+        let nameTokens = Set(normalizedAPIText(api.name)
+            .split(separator: " ").map(String.init)
+            .filter { $0.count >= 3 && !generic.contains($0) })
+        for token in nameTokens where text.contains(" \(token) ") {
+            let owners = apis.filter {
+                normalizedAPIText($0.name).split(separator: " ")
+                    .contains(Substring(token))
+            }.count
+            if owners == 1 { return true }
+        }
+        return false
+    }
+
     private func runTaskActions(agent: Agent, task: AgentTask,
                                 model: AgentModelConfig,
                                 baseline: ArtifactBaseline) async throws -> (result: String, success: Bool) {
@@ -6391,21 +6452,23 @@ refresh()
         // agente: pergunta ao Diretor no cartão e, aprovando,
         // vincula e retoma a MESMA tarefa sem repetir o pedido.
         // Recusando, erro declarado. Vale para qualquer API.
-        for api in apis where api.isEnabled
-            && !agent.apiIDs.contains(api.id) {
-            let shortName = api.name
-                .components(separatedBy: "·").first?
-                .trimmingCharacters(in: .whitespaces)
-                .lowercased() ?? api.name.lowercased()
-            guard shortName.count >= 3,
-                  instructionLower.contains(shortName) else { continue }
+        for api in apis where !agent.apiIDs.contains(api.id)
+            || !api.isEnabled {
+            guard instructionAsksAPI(api, instruction: task.instruction)
+            else { continue }
             let answer = await askUser(
                 agent: agent, task: task,
                 question: "Esta tarefa pede a API \(api.name), que não está vinculada a \(agent.name). Vincular \(api.name) a este agente e continuar?",
                 options: ["Vincular e continuar", "Não"])
             if answer.contains("Vincular")
                 || answer.contains("Decida sozinho") {
-                agent.apiIDs.append(api.id)
+                if !agent.apiIDs.contains(api.id) {
+                    agent.apiIDs.append(api.id)
+                }
+                if let i = apis.firstIndex(where: { $0.id == api.id }) {
+                    apis[i].isEnabled = true
+                }
+                saveAPIsAndSkills()
                 engine.edit(agent)
                 save()
                 linkedAPIs = apis.filter {
@@ -6715,13 +6778,16 @@ refresh()
             switch action.acao.lowercased() {
             case "api":
                 var api = linkedAPIs.first {
-                    $0.name.lowercased() == (action.api ?? "").lowercased()
+                    normalizedAPIText($0.name)
+                        == normalizedAPIText(action.api ?? "")
+                        || instructionAsksAPI($0, instruction: action.api ?? "")
                 } ?? (linkedAPIs.count == 1 ? linkedAPIs.first : nil)
                 if api == nil,
                    let existing = apis.first(where: {
-                       $0.isEnabled
-                           && $0.name.lowercased()
-                               == (action.api ?? "").lowercased()
+                       normalizedAPIText($0.name)
+                           == normalizedAPIText(action.api ?? "")
+                           || instructionAsksAPI($0,
+                                                 instruction: action.api ?? "")
                    }) {
                     let answer = await askUser(
                         agent: agent, task: task,
@@ -6729,11 +6795,21 @@ refresh()
                         options: ["Vincular e continuar", "Não"])
                     if answer.contains("Vincular")
                         || answer.contains("Decida sozinho") {
-                        agent.apiIDs.append(existing.id)
+                        if !agent.apiIDs.contains(existing.id) {
+                            agent.apiIDs.append(existing.id)
+                        }
+                        var enabled = existing
+                        enabled.isEnabled = true
+                        if let i = apis.firstIndex(where: {
+                            $0.id == existing.id
+                        }) {
+                            apis[i].isEnabled = true
+                        }
+                        saveAPIsAndSkills()
                         engine.edit(agent)
                         save()
-                        linkedAPIs.append(existing)
-                        api = existing
+                        linkedAPIs.append(enabled)
+                        api = enabled
                         logTaskStep(agent: agent, task: task,
                                     "Diretor vinculou a API \(existing.name) a \(agent.name); tarefa retomando sem repetir o pedido.")
                     } else {

@@ -754,6 +754,7 @@ struct OfficeView: View {
     @State private var showingRemoteCompany = false
     @AppStorage("remoteCompanyAddress") private var remoteCompanyAddress = ""
     @AppStorage("remoteCompanyName") private var remoteCompanyName = ""
+    @AppStorage("remoteUserName") private var remoteUserName = ""
     @State private var newCompanyName = ""
     @State private var newCompanyRoomKinds: Set<AgentRoom> = [.marketing, .financeiro, .design]
     @State private var showingCompanyRooms = false
@@ -1220,9 +1221,14 @@ struct OfficeView: View {
         VStack(alignment: .leading, spacing: 14) {
             AppPanelHeader(icon: "antenna.radiowaves.left.and.right",
                            title: "Empresa remota",
-                           subtitle: "Acesse uma empresa que roda em outro computador: você assiste em tempo real e toma decisões daqui, os agentes trabalham lá.") {
+                           subtitle: "Acesse uma empresa que roda em outro computador: você assiste em tempo real e toma decisões daqui, os agentes trabalham lá. A mesma empresa pode ser acessada de vários computadores ao mesmo tempo.") {
                 showingRemoteCompany = false
             }
+            TextField("Seu nome de usuário (obrigatório)", text: $remoteUserName)
+                .textFieldStyle(AppTextFieldStyle())
+            Text("Na empresa física aparece quem está ao vivo: esse nome é exibido lá enquanto você estiver conectado.")
+                .font(.system(size: 11)).foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
             TextField("Nome (ex.: Mac Mini)", text: $remoteCompanyName)
                 .textFieldStyle(AppTextFieldStyle())
             TextField("Endereço do outro computador", text: $remoteCompanyAddress)
@@ -6046,7 +6052,7 @@ struct OfficeView: View {
             guard (resp as? HTTPURLResponse)?.statusCode == 200,
                   let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let tag = obj["tag_name"] as? String else {
-                updateTokenCheck = "token recusado ou sem release"; updateStatus = "GitHub não respondeu com uma release (confira repositório e token)."; return
+                setUpdatePhase(""); updateTokenCheck = "token recusado ou sem release"; updateStatus = "GitHub não respondeu com uma release (confira repositório e token)."; return
             }
             let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
             func nums(_ s: String) -> [Int] { s.split { !$0.isNumber }.map { Int($0) ?? 0 } }
@@ -6057,11 +6063,11 @@ struct OfficeView: View {
             let assets = obj["assets"] as? [[String: Any]] ?? []
             guard let asset = assets.first(where: { ($0["name"] as? String ?? "").hasSuffix(".zip") }),
                   let assetURL = asset["url"] as? String, let url = URL(string: assetURL) else {
-                updateStatus = "Release \(tag) sem arquivo .zip do app."; return
+                setUpdatePhase(""); updateStatus = "Release \(tag) sem arquivo .zip do app."; return
             }
             updateStatus = "Atualização \(tag) encontrada."
             if updateAuto || force { await downloadUpdate(url: url, token: token, tag: tag) }
-        } catch { updateStatus = "Falha ao verificar: \(error.localizedDescription)" }
+        } catch { setUpdatePhase(""); updateStatus = "Falha ao verificar: \(error.localizedDescription)" }
     }
 
     private func downloadUpdate(url: URL, token: String, tag: String) async {
@@ -6072,7 +6078,7 @@ struct OfficeView: View {
             setUpdatePhase("baixando \(tag)…")
             updateStatus = "Baixando \(tag) em segundo plano, sem fechar o sistema…"
             let (tmp, resp) = try await URLSession.shared.download(for: req)
-            guard (resp as? HTTPURLResponse)?.statusCode == 200 else { updateStatus = "Download recusado pelo GitHub."; return }
+            guard (resp as? HTTPURLResponse)?.statusCode == 200 else { setUpdatePhase(""); updateStatus = "Download recusado pelo GitHub."; return }
             let fm = FileManager.default
             let dir = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/OfficeAgents/Updates/\(tag)")
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -6086,7 +6092,7 @@ struct OfficeView: View {
             updateReadyPath = app.path
             setUpdatePhase("pronta para aplicar")
             updateStatus = "Atualização \(tag) baixada e preparada. Aplicar relança o app rapidamente, preservando o estado."
-        } catch { updateStatus = "Falha no download: \(error.localizedDescription)" }
+        } catch { setUpdatePhase(""); updateStatus = "Falha no download: \(error.localizedDescription)" }
     }
 
     private func applyPreparedUpdate() {
@@ -6755,8 +6761,7 @@ struct OfficeView: View {
                 .padding(.horizontal, 14).padding(.vertical, 9)
                 .background(Theme.panelLight, in: Capsule())
                 .overlay(Capsule().stroke(Theme.accent, lineWidth: 1))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .padding(.top, 54)
+                .frame(maxWidth: .infinity, alignment: .center)
                 .zIndex(999)
                 .allowsHitTesting(false)
             }

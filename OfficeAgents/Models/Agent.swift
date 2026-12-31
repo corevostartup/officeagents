@@ -1657,7 +1657,7 @@ struct ExternalAPIConfig: Identifiable, Codable, Equatable {
             apiDescription: """
             Variante leve quantizada (GGUF, ~659-945 MB) do OmniVoice no VoiceStudio local, recomendada para o Mac M3 de 8 GB do Diretor: bem menos memória que o modelo padrão. Mesma API local na porta 3900 (POST /v1/audio/speech). AVISO OBRIGATÓRIO: pesos CC-BY-NC, uso NÃO COMERCIAL — nunca em canal monetizado. Serve para teste de voz; narração do canal continua no Kokoro (padrão) ou VoxCPM2 sob pedido.
             """,
-            baseURL: "http://127.0.0.1:3900/gguf",
+            baseURL: "http://127.0.0.1:3900",
             authType: .none,
             isEnabled: true)
     }

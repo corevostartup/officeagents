@@ -1125,6 +1125,17 @@ refresh()
         if let data = UserDefaults.standard.data(forKey: apisKey),
            let saved = try? JSONDecoder().decode([ExternalAPIConfig].self, from: data) {
             apis = saved
+            // VoiceStudio: o caminho real é a raiz (health em
+            // /health, fala em /v1/audio/speech); "/gguf" era
+            // caminho inventado e dava 404 no teste. Corrige
+            // cadastro já salvo sem o Diretor precisar reeditar.
+            var fixedGGUF = false
+            for i in apis.indices where apis[i].baseURL.contains("3900/gguf") {
+                apis[i].baseURL = apis[i].baseURL
+                    .replacingOccurrences(of: "3900/gguf", with: "3900")
+                fixedGGUF = true
+            }
+            if fixedGGUF { saveAPIsAndSkills() }
         }
         // VoxCPM2 já adicionada: entra sozinha na tela API e
         // vinculada a todos os agentes, sem chave. Se o Diretor
@@ -5102,7 +5113,7 @@ refresh()
                      && !(voiceName!.lowercased().contains("voicestudio")))
             ? voiceName! : "default"
         request.httpBody = try? JSONSerialization.data(
-            withJSONObject: ["model": "omnivoice-gguf", "input": script,
+            withJSONObject: ["model": "tts-1", "input": script,
                              "voice": voice, "response_format": "wav",
                              "language": "pt"])
         guard let (data, response) = try? await URLSession.shared.data(for: request),
@@ -11556,9 +11567,14 @@ refresh()
                                       value: key))
             components.queryItems = items
         }
-        // VoxCPM2/Kokoro local: /health diz se está no ar e carregado.
-        if components.host == "127.0.0.1", components.port == 8809 || components.port == 8810 {
+        // VoxCPM2/Kokoro/VoiceStudio local: /health diz se está
+        // no ar. VoiceStudio GGUF não tem caminho /gguf: a fala
+        // é POST /v1/audio/speech na raiz da porta 3900.
+        if (components.host == "127.0.0.1" || components.host == "localhost"),
+           components.port == 8809 || components.port == 8810
+            || components.port == 3900 {
             components.path = "/health"
+            components.queryItems = nil
         }
         // HeyGen: a raiz não prova a chave; /v3/users/me prova.
         if components.host == "api.heygen.com",

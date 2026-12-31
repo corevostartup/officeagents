@@ -8211,7 +8211,7 @@ struct APILibraryView: View {
             Item(id: "vsg", icon: "person.wave.2", title: "VoiceStudio GGUF · Voz leve",
                  detail: "Variante quantizada leve, recomendada para o seu Mac M3 8 GB. Mesmo aviso: NÃO COMERCIAL (CC-BY-NC), só para teste de voz.",
                  cost: "Grátis · não comercial · sem chave",
-                 preset: .voiceStudioGGUF, marker: "3900/gguf"),
+                 preset: .voiceStudioGGUF, marker: "127.0.0.1:3900"),
             Item(id: "sa", icon: "music.quarternote.3", title: "Stable Audio · Gerar música",
                  detail: "Constrói música de fundo por IA a partir de um tema descrito pelo agente.",
                  cost: "25 créditos grátis · depois pago",

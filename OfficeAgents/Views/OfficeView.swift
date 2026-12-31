@@ -790,6 +790,9 @@ struct OfficeView: View {
     @State private var showingSkills = false
     @State private var showingModels = false
     @State private var showingSettings = false
+    @State private var showingRemoteInfo = false
+    @State private var publishingRelay = false
+    @State private var pairingCopied = false
     @AppStorage("updateRepo") private var updateRepo = "corevostartup/officeagents"
     @AppStorage("updateAuto") private var updateAuto = true
     @AppStorage("updateLastCheck") private var updateLastCheck: Double = 0
@@ -6253,13 +6256,15 @@ struct OfficeView: View {
     @ViewBuilder
 
     private var settingsPanel: some View {
-        ScrollView {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("Configurações").font(.system(size: 16, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
                 Spacer()
-                Button { showingSettings = false } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted) }.buttonStyle(.plain)
+                Button { showingSettings = false } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 18)).foregroundStyle(Theme.muted) }.buttonStyle(.plain)
             }
+            .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 10)
+        ScrollView {
+        VStack(alignment: .leading, spacing: 12) {
             Text("Atualizações automáticas").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.text)
             Text("Projeto em GitHub privado. Verificação 2x ao dia; com automático ligado, baixa e prepara em segundo plano sem fechar. Aplicar exige relançamento rápido do app no macOS — estado, tarefas e fluxo são preservados pela continuidade ao reabrir.")
                 .font(.system(size: 11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
@@ -6299,11 +6304,24 @@ struct OfficeView: View {
             }
 
             Divider()
-            Text("Remoto — Empresa Remota").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.text)
-            Text(remoteActive ? "✓ Ativo remotamente: relay publicado e endereço salvo. Gere o código e conecte pelo menu Empresa remota." : "O app roda local sem nada disto. Só configure se quiser assistir esta empresa de outro computador. Servidor gratuito na sua própria conta Cloudflare (plano Free, sem cartão); a cota é sua e você gerencia o uso.")
+            HStack(spacing: 6) {
+                Text("Remoto — Empresa Remota").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.text)
+                Button { showingRemoteInfo.toggle() } label: { Image(systemName: "info.circle").foregroundStyle(Theme.muted) }.buttonStyle(.plain)
+                Spacer()
+            }
+            Text(remoteActive ? "✓ Ativo remotamente." : "Assista esta empresa de outro computador. Opcional e gratuito (sua conta Cloudflare).")
                 .font(.system(size: 11)).foregroundStyle(remoteActive ? Color.green : Theme.muted).fixedSize(horizontal: false, vertical: true)
-            Text("1. Crie a conta gratuita na Cloudflare (abre no navegador). 2. Crie um token de API com permissão Workers Scripts: Edit e cole abaixo — nunca pedimos nem guardamos sua senha da Cloudflare; o token fica só no cofre do app. 3. Toque em Publicar relay: o endereço é gerado e salvo sozinho.")
-                .font(.system(size: 11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            if showingRemoteInfo {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("1. Toque em Criar conta Cloudflare grátis e cadastre-se.")
+                    Text("2. Toque em Criar token de API.")
+                    Text("3. Na Cloudflare, clique em Edit Cloudflare Workers.")
+                    Text("4. Em Specific zone, troque para All zones (ou apague a política de zona).")
+                    Text("5. Crie o token e copie na hora.")
+                    Text("6. Cole o token aqui e salve no cofre.")
+                    Text("7. Toque em Publicar relay. Pronto.")
+                }.font(.system(size: 11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 Button("Criar conta Cloudflare grátis") { NSWorkspace.shared.open(URL(string: "https://dash.cloudflare.com/sign-up")!) }.buttonStyle(ChromeButton())
                 Button("Criar token de API") { NSWorkspace.shared.open(URL(string: "https://dash.cloudflare.com/profile/api-tokens")!) }.buttonStyle(ChromeButton())
@@ -6327,24 +6345,37 @@ struct OfficeView: View {
                         cfStatus = cfTokenSaved ? "Token salvo no cofre. Agora toque em Publicar relay." : "Não consegui guardar o token no cofre."
                     }
                 }.buttonStyle(ChromeButton())
-                Button("Publicar relay") { Task { await publishRelay() } }.buttonStyle(ChromeButton(primary: true))
+                Button(publishingRelay ? "Publicando…" : "Publicar relay") { Task { await publishRelay() } }.buttonStyle(ChromeButton(primary: true)).disabled(publishingRelay)
             }
-            if !remoteRelayURL.isEmpty {
-                Text("Endereço do relay: \(remoteRelayURL)").font(.system(size: 11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            if publishingRelay {
+                HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Publicando relay na sua conta Cloudflare…").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text) }
+            } else if remoteActive && !remoteRelayURL.isEmpty {
+                Text("✓ Relay publicado: \(remoteRelayURL)").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.green).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            } else {
+                Text("Relay ainda não publicado.").font(.system(size: 11)).foregroundStyle(Theme.muted)
             }
-            HStack {
-                TextField("Código de pareamento", text: $remotePairingCode).textFieldStyle(.roundedBorder)
-                Button("Gerar código") { remotePairingCode = String(UUID().uuidString.prefix(12)).lowercased() }.buttonStyle(ChromeButton())
-            }
-            Text("Gerar código novo revoga o antigo. Quem assiste usa este código + o nome de usuário dele; quem assiste não precisa de conta Cloudflare.")
-                .font(.system(size: 11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             if !cfStatus.isEmpty {
-                Text(cfStatus).font(.system(size: 11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                Text(cfStatus).font(.system(size: 11, weight: .semibold)).foregroundStyle(cfStatus.hasPrefix("✓") ? Color.green : Theme.text).fixedSize(horizontal: false, vertical: true)
             }
+            Text("Código de pareamento atual").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.text)
+            HStack(spacing: 8) {
+                Text(remotePairingCode.isEmpty ? "— nenhum código ainda —" : remotePairingCode)
+                    .font(.system(size: 13, weight: .semibold, design: .monospaced)).foregroundStyle(Theme.text).textSelection(.enabled)
+                Spacer()
+                Button(pairingCopied ? "Copiado ✓" : "Copiar") {
+                    NSPasteboard.general.clearContents(); NSPasteboard.general.setString(remotePairingCode, forType: .string); pairingCopied = true
+                }.buttonStyle(ChromeButton()).disabled(remotePairingCode.isEmpty)
+                Button("Gerar outro") { remotePairingCode = String(UUID().uuidString.prefix(12)).lowercased(); pairingCopied = false }.buttonStyle(ChromeButton())
+            }
+            .padding(10).background(Theme.panel.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+            Text("Este código fica salvo aqui e só muda ao gerar outro (o antigo é revogado). Quem assiste usa ele + o nome de usuário dele.")
+                .font(.system(size: 11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
+        .padding(.horizontal, 16).padding(.trailing, 14).padding(.bottom, 16)
         }
-        .padding(16).frame(width: 460).frame(maxHeight: .infinity, alignment: .top)
+        }
+        .frame(width: 460).frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line, lineWidth: 1))
         .padding(12)
@@ -6358,6 +6389,8 @@ struct OfficeView: View {
         guard let token = KeychainStore.load(for: Self.cloudflareTokenID), !token.isEmpty else {
             cfStatus = "Salve o token de API da Cloudflare no cofre antes de publicar."; return
         }
+        publishingRelay = true
+        defer { publishingRelay = false }
         cfStatus = "Publicando relay na sua conta Cloudflare…"
         func call(_ method: String, _ path: String, body: Data? = nil, type: String = "application/json") async -> (Int, [String: Any]) {
             var req = URLRequest(url: URL(string: "https://api.cloudflare.com/client/v4" + path)!)

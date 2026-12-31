@@ -4176,18 +4176,20 @@ struct OfficeView: View {
             }
             if !store.flowRoutines.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Rotinas programadas")
+                    Text(store.flowRoutines.contains { $0.isDraft == true } ? "Rascunhos e rotinas" : "Rotinas programadas")
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(Theme.accent)
                     ForEach(store.flowRoutines) { routine in
                         HStack(spacing: 8) {
-                            Image(systemName: "clock.fill")
-                                .foregroundStyle(Theme.accent)
+                            Image(systemName: routine.isDraft == true ? "pencil.and.list.clipboard" : "clock.fill")
+                                .foregroundStyle(routine.isDraft == true ? Color(hex: 0xE5B676) : Theme.accent)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(routine.name)
                                     .font(.system(size: 12, weight: .semibold))
                                     .lineLimit(1).truncationMode(.tail)
-                                Text("\(routine.scheduleLabel) · \(routine.steps.count) etapas")
+                                Text(routine.isDraft == true
+                                     ? "RASCUNHO · em desenvolvimento · não roda · \(routine.steps.count) etapas"
+                                     : "\(routine.scheduleLabel) · \(routine.steps.count) etapas")
                                     .font(.system(size: 10))
                                     .foregroundStyle(Theme.muted)
                                 Text(routine.steps.map { step in
@@ -4215,7 +4217,7 @@ struct OfficeView: View {
                             }
                             .buttonStyle(.plain)
                             .foregroundStyle(Theme.accent)
-                            .help("Iniciar agora")
+                            .help(routine.isDraft == true ? "Rodar este rascunho agora" : "Iniciar agora")
                             Toggle("", isOn: Binding(
                                 get: { routine.isEnabled },
                                 set: { store.setFlowRoutineEnabled(routine.id, $0) }))
@@ -5441,6 +5443,48 @@ struct OfficeView: View {
                     .overlay(RoundedRectangle(cornerRadius: 8)
                         .stroke(Theme.line, lineWidth: 1))
                     .buttonStyle(.plain).foregroundStyle(Theme.text)
+                Button {
+                    let steps: [FlowRoutine.Step] = flowDrafts.enumerated().compactMap { index, draft in
+                        guard let agentID = draft.agentID,
+                              !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        else { return nil }
+                        let calendar = Calendar.current
+                        return FlowRoutine.Step(
+                            agentID: agentID, instruction: draft.text,
+                            reserves: Array(draft.reserves),
+                            pauta: draft.pautaOn ? Array(draft.pauta) : [],
+                            startHour: draft.scheduled ? calendar.component(.hour, from: draft.startTime) : nil,
+                            startMinute: draft.scheduled ? calendar.component(.minute, from: draft.startTime) : nil,
+                            dependsOnSteps: Array(flowDepends[index] ?? (index > 0 ? [index] : [])).sorted())
+                    }
+                    let draftRoutine = FlowRoutine(
+                        id: editingFlowRoutineID ?? UUID(),
+                        name: steps.first?.instruction.split(separator: "\n").first.map(String.init) ?? "Fluxo em desenvolvimento",
+                        steps: steps, hour: 9, minute: 0,
+                        isEnabled: false, isDraft: true)
+                    if editingFlowRoutineID != nil {
+                        store.updateFlowRoutine(draftRoutine)
+                    } else {
+                        store.saveFlowRoutine(draftRoutine)
+                    }
+                    showingFlowForm = false
+                    showingFlows = true
+                } label: {
+                    Label("Salvar rascunho", systemImage: "pencil.and.list.clipboard")
+                        .font(.system(size: 12, weight: .semibold))
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(Color(hex: 0xE5B676).opacity(0.18),
+                                    in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8)
+                            .stroke(Color(hex: 0xE5B676).opacity(0.6), lineWidth: 1))
+                        .foregroundStyle(Color(hex: 0xE5B676))
+                }
+                .buttonStyle(.plain)
+                .help("Guarda o fluxo em desenvolvimento, sem rodar")
+                .disabled(flowDrafts.allSatisfy {
+                    $0.agentID == nil
+                        || $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                })
                 Button {
                     let steps: [(agentID: UUID, instruction: String,
                                  reserves: [UUID], pauta: [UUID],

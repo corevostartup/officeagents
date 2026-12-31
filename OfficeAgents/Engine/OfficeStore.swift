@@ -3697,6 +3697,11 @@ refresh()
     }
 
     func runFlowRoutineNow(_ id: UUID) {
+        if let i = flowRoutines.firstIndex(where: { $0.id == id }),
+           flowRoutines[i].isDraft == true {
+            flowRoutines[i].isDraft = false
+            persistFlowRoutines()
+        }
         guard let routine = flowRoutines.first(where: { $0.id == id }) else { return }
         startFlowRoutine(routine, origin: "rotina \"\(routine.name)\" iniciada pelo Diretor")
     }
@@ -3732,7 +3737,7 @@ refresh()
                            calendar.component(.day, from: now))
         for index in flowRoutines.indices {
             let routine = flowRoutines[index]
-            guard routine.isEnabled, routine.runsOn(weekday: weekday)
+            guard routine.isEnabled, routine.isDraft != true, routine.runsOn(weekday: weekday)
             else { continue }
             // Rotina antiga (antes dos vários horários) que já
             // rodou hoje: não dispara de novo hoje.

@@ -617,6 +617,9 @@ struct FlowRoutine: Identifiable, Codable, Equatable {
     /// Execuções já disparadas, "AAAA-MM-DD HH:mm", para não
     /// disparar duplicado nem perder a atrasada ao reabrir.
     var lastRunSlots: [String]? = nil
+    /// Rascunho: fluxo em desenvolvimento, não roda nem dispara
+    /// por horário até o Diretor mandar rodar.
+    var isDraft: Bool? = nil
 
     /// Horários do dia, ordenados e sem repetidos.
     var scheduleTimes: [DayTime] {

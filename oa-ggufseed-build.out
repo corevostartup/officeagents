@@ -1,0 +1,37 @@
+OA_BUILD_EXIT=0
+On branch main
+Your branch is up to date with 'origin/main'.
+
+Changes not staged for commit:
+  (use "git add <file>..." to update what will be committed)
+  (use "git restore <file>..." to discard changes in working directory)
+	modified:   oa-items15-18-build.out
+
+Untracked files:
+  (use "git add <file>..." to include in what will be committed)
+	gguf-diag.sh
+	oa-api-info.sh
+	oa-apis-altura.sh
+	oa-gguf-endpoint.sh
+	oa-ggufseed-build.out
+	oa-ggufseed.sh
+	oa-item19-build.out
+	oa-item19.sh
+	oa-keys.out
+	oa-keys.sh
+	oa-narracao-selo.sh
+	oa-notebook.out
+	oa-notebook.sh
+	oa-pedido-detalhes.sh
+	oa-remote-config.out
+	oa-remote-config.sh
+	oa-remote-fix.out
+	oa-remote-fix.sh
+	oa-remote-fix2.out
+	voicestudio-install.sh
+
+no changes added to commit (use "git add" and/or "git commit -a")
+Everything up-to-date
+2e3cf10 GGUF vinculada a todos e cartao vincular API e continuar
+-rwxr-xr-x@ 1 cassio  staff  51602592 Dec 31 12:15 /Users/cassio/Desktop/OfficeAgents.app/Contents/MacOS/OfficeAgents
+DONE

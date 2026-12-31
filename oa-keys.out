@@ -1,0 +1,9 @@
+GREP_OK
+OA_BUILD_EXIT=0
+[main de01074] APIs: Pegar chave oficial na Biblioteca e links oficiais
+ 2 files changed, 65 insertions(+), 13 deletions(-)
+To https://github.com/corevostartup/officeagents.git
+   7cde66a..de01074  main -> main
+OA_HEAD=de01074
+-rwxr-xr-x@ 1 cassio  staff  51086288 Dec 31 11:22 /Users/cassio/Desktop/OfficeAgents.app/Contents/MacOS/OfficeAgents
+OA_DONE

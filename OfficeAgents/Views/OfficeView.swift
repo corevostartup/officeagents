@@ -1869,6 +1869,12 @@ struct OfficeView: View {
             .buttonStyle(ChromeButton(topIcon: true))
             .fastTooltip("Diretor")
             .accessibilityLabel("Diretor")
+            Button { store.brainPanelVisible = true } label: {
+                Image(systemName: "brain.head.profile")
+            }
+            .buttonStyle(ChromeButton(topIcon: true))
+            .fastTooltip("Cérebro")
+            .accessibilityLabel("Cérebro")
             Button { store.browserPanelVisible = true } label: {
                 ZStack(alignment: .bottom) {
                     Image(systemName: "globe")
@@ -7213,6 +7219,19 @@ export default {
                 .transition(.opacity.combined(with: .scale(scale: 0.985)))
                 .zIndex(z("director"))
             }
+            // Cérebro no tamanho do notebook do Diretor: só o
+            // grafo conectado do cofre Obsidian da empresa.
+            if store.brainPanelVisible {
+                Color.black.opacity(0.45)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                BrainGraphView(store: store) {
+                    store.brainPanelVisible = false
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .transition(.opacity.combined(with: .scale(scale: 0.985)))
+                .zIndex(z("brain"))
+            }
             if let flowID = flowDetailsID,
                let flow = allFlows.first(where: { $0.id == flowID }) {
                 flowDetailsPanel(flow).zIndex(z("flowDetails"))
@@ -7237,6 +7256,7 @@ export default {
             .scrollIndicators(.hidden)
             .onChange(of: showingSettings) { _, v in if v { bringPanelToFront("settings"); updateTokenSaved = KeychainStore.hasUsableKey(for: Self.githubTokenID); cfTokenSaved = KeychainStore.hasUsableKey(for: Self.cloudflareTokenID) } }
             .onChange(of: store.directorPanelVisible) { _, v in if v { bringPanelToFront("director") } }
+            .onChange(of: store.brainPanelVisible) { _, v in if v { bringPanelToFront("brain") } }
             .onChange(of: flowDetailsID) { _, v in if v != nil { bringPanelToFront("flowDetails") } }
             .onChange(of: store.notificationsPanelVisible) { _, v in if v { bringPanelToFront("notifications") } }
             .onChange(of: store.meetingPanelID) { _, v in if v != nil { bringPanelToFront("meeting") } }
@@ -7258,6 +7278,7 @@ export default {
             .animation(.easeInOut(duration: 0.3), value: showingSkills)
             .animation(.easeInOut(duration: 0.3), value: showingModels)
             .animation(.easeInOut(duration: 0.25), value: store.directorPanelVisible)
+            .animation(.easeInOut(duration: 0.25), value: store.brainPanelVisible)
             .animation(.easeInOut(duration: 0.25), value: flowDetailsID)
             bottomTasksPanel
             if !updatePhase.isEmpty {
@@ -8159,6 +8180,10 @@ struct APILibraryView: View {
 
     private var items: [Item] {
         [
+            Item(id: "obsidian", icon: "brain.head.profile", title: "Obsidian · Cérebro da empresa",
+                 detail: "Cofre único de memória: agentes lembram tarefas, habilidades, regras e acessam a memória uns dos outros; você vê o grafo conectado na tela Cérebro.",
+                 cost: "Grátis · local · sem chave · só o diretório",
+                 preset: .obsidianBrain, marker: "obsidian://"),
             Item(id: "flow", icon: "wand.and.stars", title: "Flow · Gerar imagem e vídeo",
                  detail: "Google Flow como API nossa: o agente chama flow_gerar e o app executa na aba autorizada, salvando no Drive.",
                  cost: "Usa sua conta do Flow · sem chave",
@@ -8334,6 +8359,8 @@ struct APIEditor: View {
             specific = "Música gratuita de licença aberta, sem chave. O agente busca e baixa para o Drive."
         } else if url.contains("stability") {
             specific = "Gera música (créditos). Pegue a chave nos links e cole no campo de chave."
+        } else if url.contains("obsidian://") {
+            specific = "Cérebro da empresa: você só adiciona o diretório do cofre (ou aceita o padrão no Drive da empresa). Os agentes navegam nas memórias, lembram habilidades/regras/tarefas e você vê o grafo na tela Cérebro; o mesmo cofre abre no Obsidian."
         } else if url.contains("ffmpeg") || name.lowercased().contains("ffmpeg") {
             specific = "Edição de vídeo local: o agente manda cenas/tempos/narração e o MP4 pronto cai no Drive. Sem chave."
         } else {
@@ -8427,6 +8454,41 @@ struct APIEditor: View {
                             Text("Não é id e senha: as plataformas oficiais pedem autorização uma vez (OAuth) e entregam um token. Cole o token no campo de chave abaixo; ele fica no cofre do app e nunca vai ao modelo.")
                                 .font(.system(size: 11)).foregroundStyle(Theme.muted)
                                 .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    if baseURL.contains("obsidian://") {
+                        field("Diretório do cofre (só isto)") {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(store.brainVaultPathDisplay)
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(Theme.muted)
+                                    .lineLimit(2).truncationMode(.middle)
+                                HStack(spacing: 8) {
+                                    Button("Escolher diretório…") {
+                                        let panel = NSOpenPanel()
+                                        panel.canChooseDirectories = true
+                                        panel.canChooseFiles = false
+                                        panel.canCreateDirectories = true
+                                        panel.prompt = "Usar este diretório"
+                                        if panel.runModal() == .OK,
+                                           let url = panel.url {
+                                            store.setBrainVaultPath(url.path)
+                                        }
+                                    }
+                                    .buttonStyle(ChromeButton())
+                                    Button("Abrir Cérebro") {
+                                        store.brainPanelVisible = true
+                                    }
+                                    .buttonStyle(ChromeButton())
+                                    Button("Abrir no Obsidian") {
+                                        store.openBrainInObsidian()
+                                    }
+                                    .buttonStyle(ChromeButton())
+                                }
+                                Text("Sem escolher, o cofre nasce em Cerebro/ dentro do Drive desta empresa. Um cofre por empresa; nada de chave.")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Theme.muted)
+                            }
                         }
                     }
                     field("URL base / endpoint") {
@@ -11106,5 +11168,349 @@ struct ModelLibraryView: View {
                 .buttonStyle(ChromeButton())
             }
         }
+    }
+}
+
+
+// MARK: - Tela Cérebro: grafo do cofre Obsidian integrado
+//
+// Clique em Cérebro abre, no tamanho do notebook do Diretor,
+// APENAS o grafo conectado das notas do cofre (empresa no
+// centro, agentes, habilidades, episódios, fatos, decisões,
+// regras e skills), com nós clicáveis abrindo a nota. Botão
+// abre o mesmo cofre no Obsidian, se instalado.
+
+struct BrainGraphView: View {
+    @ObservedObject var store: OfficeStore
+    var onClose: () -> Void
+
+    @State private var notes: [BrainNote] = []
+    @State private var health = BrainHealth()
+    @State private var selectedID: String?
+    @State private var positions: [String: CGPoint] = [:]
+    @State private var zoom: CGFloat = 1
+    @State private var pan: CGSize = .zero
+    @State private var showEpisodes = true
+
+    private var visibleNotes: [BrainNote] {
+        showEpisodes ? notes
+            : notes.filter { $0.tipo != "episodio" }
+    }
+
+    private func color(for tipo: String) -> Color {
+        switch tipo {
+        case "empresa": return Color(hex: 0x7CD6BD)
+        case "agente": return Color(hex: 0x4A9EFF)
+        case "habilidade": return Color(hex: 0xE8C15A)
+        case "episodio": return Color(hex: 0x77879B)
+        case "fato": return Color(hex: 0x38C6D9)
+        case "decisao": return Color(hex: 0xF28C38)
+        case "regra": return Color(hex: 0xE85D5D)
+        case "skill": return Color(hex: 0xA06BFF)
+        default: return Theme.muted
+        }
+    }
+
+    private func reload() {
+        store.ensureBrainVault()
+        notes = store.brainParseNotes()
+        health = store.brainHealth()
+        layout()
+    }
+
+    /// Layout de forças determinístico: empresa no centro,
+    /// repulsão entre nós e molas nos links. Sem física
+    /// infinita: 140 passos e para.
+    private func layout() {
+        let list = visibleNotes
+        guard !list.isEmpty else { positions = [:]; return }
+        var pos: [String: CGPoint] = [:]
+        for (index, note) in list.enumerated() {
+            if note.id == "00-empresa" {
+                pos[note.id] = .zero
+            } else {
+                let angle = Double(index) * 2.39996
+                let radius = 90.0 + Double(index % 7) * 42.0
+                pos[note.id] = CGPoint(
+                    x: cos(angle) * radius, y: sin(angle) * radius)
+            }
+        }
+        let ids = Set(list.map(\.id))
+        var edges: [(String, String)] = []
+        for note in list {
+            for link in note.links
+            where ids.contains(link) && link != note.id {
+                edges.append((note.id, link))
+            }
+        }
+        for _ in 0..<140 {
+            var force: [String: CGPoint] = [:]
+            for a in list {
+                var fx = 0.0, fy = 0.0
+                let pa = pos[a.id] ?? .zero
+                for b in list where b.id != a.id {
+                    let pb = pos[b.id] ?? .zero
+                    var dx = pa.x - pb.x
+                    var dy = pa.y - pb.y
+                    var dist = sqrt(dx * dx + dy * dy)
+                    if dist < 1 { dx = 1; dy = 0; dist = 1 }
+                    let push = 2600.0 / (dist * dist)
+                    fx += dx / dist * push
+                    fy += dy / dist * push
+                }
+                // Gravidade leve para o centro: nada foge solto.
+                fx -= pa.x * 0.012
+                fy -= pa.y * 0.012
+                force[a.id] = CGPoint(x: fx, y: fy)
+            }
+            for (a, b) in edges {
+                guard let pa = pos[a], let pb = pos[b] else { continue }
+                let dx = pb.x - pa.x
+                let dy = pb.y - pa.y
+                let dist = max(sqrt(dx * dx + dy * dy), 1)
+                let pull = (dist - 120) * 0.02
+                let ux = dx / dist * pull
+                let uy = dy / dist * pull
+                if a != "00-empresa" {
+                    force[a] = CGPoint(
+                        x: (force[a]?.x ?? 0) + ux,
+                        y: (force[a]?.y ?? 0) + uy)
+                }
+                if b != "00-empresa" {
+                    force[b] = CGPoint(
+                        x: (force[b]?.x ?? 0) - ux,
+                        y: (force[b]?.y ?? 0) - uy)
+                }
+            }
+            for note in list where note.id != "00-empresa" {
+                let p = pos[note.id] ?? .zero
+                let f = force[note.id] ?? .zero
+                pos[note.id] = CGPoint(
+                    x: p.x + max(-14, min(14, f.x)),
+                    y: p.y + max(-14, min(14, f.y)))
+            }
+        }
+        positions = pos
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: "brain.head.profile")
+                    .foregroundStyle(Theme.accent)
+                    .font(.system(size: 18, weight: .bold))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Cérebro")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(Theme.text)
+                    Text("\(store.companyName) · \(health.label)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.muted)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Toggle("Episódios", isOn: $showEpisodes)
+                    .toggleStyle(.switch).controlSize(.small)
+                    .font(.system(size: 11))
+                    .onChange(of: showEpisodes) { _, _ in layout() }
+                Button("Consolidar") {
+                    health = store.brainConsolidate()
+                    notes = store.brainParseNotes()
+                    layout()
+                }
+                .buttonStyle(ChromeButton())
+                .help("Lint do grafo, compactação de episódios e índice")
+                Button("Abrir no Obsidian") {
+                    store.openBrainInObsidian()
+                }
+                .buttonStyle(ChromeButton())
+                .help("Abre este cofre no Obsidian (se instalado); senão, a pasta")
+                Button { onClose() } label: {
+                    Image(systemName: "xmark.circle.fill")
+                }
+                .buttonStyle(.plain).foregroundStyle(Theme.muted)
+                .help("Fechar o Cérebro")
+            }
+            Text(health.vaultPath)
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(Theme.muted)
+                .lineLimit(1).truncationMode(.middle)
+            GeometryReader { geo in
+                ZStack {
+                    RoundedRectangle(cornerRadius: 14)
+                        .fill(Color(hex: 0x0C141B))
+                        .overlay(RoundedRectangle(cornerRadius: 14)
+                            .stroke(Theme.line, lineWidth: 1))
+                    Canvas { context, size in
+                        let center = CGPoint(
+                            x: size.width / 2 + pan.width,
+                            y: size.height / 2 + pan.height)
+                        func point(_ id: String) -> CGPoint? {
+                            guard let p = positions[id] else {
+                                return nil
+                            }
+                            return CGPoint(
+                                x: center.x + p.x * zoom,
+                                y: center.y + p.y * zoom)
+                        }
+                        let ids = Set(visibleNotes.map(\.id))
+                        for note in visibleNotes {
+                            guard let a = point(note.id) else {
+                                continue
+                            }
+                            for link in note.links
+                            where ids.contains(link) {
+                                guard let b = point(link) else {
+                                    continue
+                                }
+                                var path = Path()
+                                path.move(to: a)
+                                path.addLine(to: b)
+                                context.stroke(
+                                    path,
+                                    with: .color(Theme.accent
+                                        .opacity(0.28)),
+                                    lineWidth: 1)
+                            }
+                        }
+                        for note in visibleNotes {
+                            guard let p = point(note.id) else {
+                                continue
+                            }
+                            let radius: CGFloat = note.id == "00-empresa"
+                                ? 15 : note.tipo == "agente" ? 11 : 7
+                            let rect = CGRect(
+                                x: p.x - radius, y: p.y - radius,
+                                width: radius * 2, height: radius * 2)
+                            context.fill(
+                                Path(ellipseIn: rect),
+                                with: .color(color(for: note.tipo)
+                                    .opacity(note.status == "candidata"
+                                             ? 0.45 : 0.95)))
+                            if note.id == selectedID {
+                                context.stroke(
+                                    Path(ellipseIn: rect.insetBy(
+                                        dx: -4, dy: -4)),
+                                    with: .color(.white), lineWidth: 1.6)
+                            }
+                            let label = Text(
+                                String(note.titulo.prefix(26)))
+                                .font(.system(
+                                    size: note.tipo == "agente"
+                                        || note.id == "00-empresa"
+                                        ? 11 : 9,
+                                    weight: note.tipo == "agente"
+                                        ? .bold : .regular))
+                                .foregroundStyle(Theme.text)
+                            context.draw(
+                                label,
+                                at: CGPoint(
+                                    x: p.x, y: p.y + radius + 8),
+                                anchor: .center)
+                        }
+                    }
+                    .gesture(DragGesture().onChanged { value in
+                        pan = value.translation
+                    })
+                    .onTapGesture { location in
+                        let center = CGPoint(
+                            x: geo.size.width / 2 + pan.width,
+                            y: geo.size.height / 2 + pan.height)
+                        var best: (String, CGFloat)?
+                        for note in visibleNotes {
+                            guard let p = positions[note.id]
+                            else { continue }
+                            let screen = CGPoint(
+                                x: center.x + p.x * zoom,
+                                y: center.y + p.y * zoom)
+                            let dist = hypot(
+                                screen.x - location.x,
+                                screen.y - location.y)
+                            if dist < 26,
+                               best == nil || dist < best!.1 {
+                                best = (note.id, dist)
+                            }
+                        }
+                        selectedID = best?.0
+                    }
+                    VStack {
+                        Spacer()
+                        HStack {
+                            Spacer()
+                            Button { zoom = max(0.4, zoom - 0.15) }
+                                label: { Image(systemName: "minus") }
+                                .buttonStyle(ChromeButton())
+                            Button { zoom = min(2.4, zoom + 0.15) }
+                                label: { Image(systemName: "plus") }
+                                .buttonStyle(ChromeButton())
+                        }
+                    }
+                    .padding(10)
+                }
+            }
+            .frame(minHeight: 320)
+            if let selectedID,
+               let note = notes.first(where: { $0.id == selectedID }) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Circle().fill(color(for: note.tipo))
+                            .frame(width: 10, height: 10)
+                        Text(note.titulo)
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Theme.text)
+                        Text("\(note.tipo) · \(note.status)"
+                             + (note.agenteNome.isEmpty
+                                ? "" : " · \(note.agenteNome)"))
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.muted)
+                        Spacer()
+                        if note.id != "00-empresa"
+                            && note.id != "indice" {
+                            Button("Esquecer") {
+                                store.brainForget(noteID: note.id)
+                                self.selectedID = nil
+                                reload()
+                            }
+                            .buttonStyle(ChromeButton())
+                            .help("Apaga esta memória do cofre, do grafo e do índice")
+                        }
+                    }
+                    Text(String(note.corpo
+                        .trimmingCharacters(
+                            in: .whitespacesAndNewlines)
+                        .prefix(900)))
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.muted)
+                        .lineLimit(6)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !note.links.isEmpty {
+                        HStack(spacing: 6) {
+                            Text("Liga em:")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(Theme.muted)
+                            ForEach(note.links.prefix(8), id: \.self) {
+                                link in
+                                Button(link) { self.selectedID = link }
+                                    .buttonStyle(ChromeButton())
+                                    .font(.system(size: 10))
+                            }
+                        }
+                    }
+                }
+                .padding(12)
+                .background(Theme.panelLight,
+                            in: RoundedRectangle(cornerRadius: 12))
+            } else {
+                Text("Clique num nó para abrir a nota. Empresa no centro; agentes, habilidades, episódios, fatos, decisões, regras e skills conectados — nada solto.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.muted)
+            }
+        }
+        .padding(18)
+        .background(Theme.panel,
+                    in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16)
+            .stroke(Theme.line, lineWidth: 1))
+        .onAppear { reload() }
     }
 }

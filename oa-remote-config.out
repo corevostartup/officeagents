@@ -1,0 +1,8 @@
+1
+OA_BUILD_EXIT=0
+[main 4604ce7] Configuracoes Remoto: Cloudflare guiado, token no cofre, publicar relay
+ 1 file changed, 200 insertions(+), 11 deletions(-)
+To https://github.com/corevostartup/officeagents.git
+   c484b65..4604ce7  main -> main
+4604ce7 Configuracoes Remoto: Cloudflare guiado, token no cofre, publicar relay
+OA_DONE_REMOTE

@@ -4,3 +4,11 @@ PRODUCT_BINARY
 DESKTOP_BINARY
 49508576 2026-12-31 10:25:01 /Users/cassio/Desktop/OfficeAgents.app/Contents/MacOS/OfficeAgents
 DONE 2026-12-31 10:25:01
+[main a3ef739] Itens 15-18: FFmpeg editar_video, VoiceStudio/GGUF biblioteca, Telegram CEO, contingencia anti-loop
+ 5 files changed, 553 insertions(+), 3 deletions(-)
+ create mode 100644 oa-items15-18-build.out
+ create mode 100644 oa-items15-18.sh
+To https://github.com/corevostartup/officeagents.git
+   c9bf2d9..a3ef739  main -> main
+OA_HEAD=a3ef739 Itens 15-18: FFmpeg editar_video, VoiceStudio/GGUF biblioteca, Telegram CEO, contingencia anti-loop
+OA_DONE15_18

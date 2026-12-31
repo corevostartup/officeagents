@@ -1,0 +1,10 @@
+1
+OA_BUILD_EXIT=0
+[main 292f3a8] Rolagem discreta em todas as telas
+ 1 file changed, 1 insertion(+)
+To https://github.com/corevostartup/officeagents.git
+   ef32d64..292f3a8  main -> main
+292f3a8 Rolagem discreta em todas as telas
+51035536 /Users/cassio/Desktop/OfficeAgents.app/Contents/MacOS/OfficeAgents
+51035536 build/Release/OfficeAgents.app/Contents/MacOS/OfficeAgents
+OA_DONE

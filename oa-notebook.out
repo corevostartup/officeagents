@@ -1,0 +1,9 @@
+GREP_OK
+OA_BUILD_EXIT=0
+[main 7cde66a] Notebook Diretor: agentes sem Sem projeto, raiz agentes e projetos
+ 1 file changed, 99 insertions(+), 65 deletions(-)
+To https://github.com/corevostartup/officeagents.git
+   292f3a8..7cde66a  main -> main
+OA_HEAD=7cde66a
+-rwxr-xr-x@ 1 cassio  staff  51053136 Dec 31 11:18 /Users/cassio/Desktop/OfficeAgents.app/Contents/MacOS/OfficeAgents
+OA_DONE

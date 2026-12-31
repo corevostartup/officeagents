@@ -1,0 +1,1 @@
+cd "/Users/cassio/Documents/Xcode Projects/OfficeAgents" && grep -c "Remoto — Empresa Remota" OfficeAgents/Views/OfficeView.swift && zsh build-officeagents.sh; echo OA_BUILD_EXIT=$?; git add OfficeAgents/Views/OfficeView.swift && git commit -m "Configuracoes Remoto: Cloudflare guiado, token no cofre, publicar relay" && git push && git log --oneline -1; echo OA_DONE_REMOTE

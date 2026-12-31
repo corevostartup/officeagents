@@ -8052,7 +8052,10 @@ struct APIListView: View {
             }
         }
         .padding(22)
-        .frame(width: 640, height: 540)
+        // Tela de APIs preenche a altura da área do escritório
+        // até embaixo, sem ficar curta com vazio abaixo.
+        .frame(width: 640)
+        .frame(maxHeight: .infinity)
         .appPanel()
         .foregroundStyle(Theme.text)
         .sheet(item: $editorTarget) { target in

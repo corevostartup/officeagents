@@ -1009,6 +1009,9 @@ struct OfficeView: View {
             if let request = store.pendingPermission {
                 permissionCard(request)
             }
+            if let question = store.pendingQuestion {
+                questionCard(question)
+            }
             if let meetingID = store.pendingMeetingID,
                let meeting = store.meetings.first(where: { $0.id == meetingID }) {
                 meetingPermissionCard(meeting)
@@ -1416,6 +1419,80 @@ struct OfficeView: View {
                 .font(.system(size: 13))
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+
+    @State private var questionAnswerDraft = ""
+
+    private func questionCard(_ q: UserQuestion) -> some View {
+        ZStack {
+            Color.black.opacity(0.45).ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 12) {
+                Label("\(q.agentName) pergunta", systemImage: "questionmark.bubble.fill")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(q.agentColorHex.map { Color(hex: $0) } ?? Theme.accent)
+                Text(q.question)
+                    .font(.system(size: 14))
+                    .fixedSize(horizontal: false, vertical: true)
+                if !q.options.isEmpty {
+                    HStack(spacing: 8) {
+                        ForEach(q.options, id: \.self) { option in
+                            Button(option) { store.answerQuestion(option) }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 12, weight: .bold))
+                                .padding(.horizontal, 12).padding(.vertical, 7)
+                                .background(Theme.accent, in: RoundedRectangle(cornerRadius: 8))
+                                .foregroundStyle(.black)
+                        }
+                    }
+                }
+                HStack(spacing: 8) {
+                    TextField("Responder…", text: $questionAnswerDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit {
+                            let answer = questionAnswerDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !answer.isEmpty {
+                                questionAnswerDraft = ""
+                                store.answerQuestion(answer)
+                            }
+                        }
+                    Button("Responder") {
+                        let answer = questionAnswerDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !answer.isEmpty {
+                            questionAnswerDraft = ""
+                            store.answerQuestion(answer)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .bold))
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .background(Theme.panelLight, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
+                }
+                HStack(spacing: 8) {
+                    Button("Ignorar, decida sozinho") {
+                        store.answerQuestion("Ignore e decida sozinho.")
+                    }
+                    Button("Decida sozinho nesta tarefa") {
+                        store.answerQuestion("__autonomo_tarefa__")
+                    }
+                    Button("Decida sozinho neste fluxo") {
+                        store.answerQuestion("__autonomo_fluxo__")
+                    }
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.muted)
+                Text("Só esta tarefa espera. O resto da empresa segue trabalhando.")
+                    .font(.system(size: 10)).foregroundStyle(Theme.muted)
+            }
+            .padding(18)
+            .frame(width: 440)
+            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line, lineWidth: 1))
+            .shadow(color: .black.opacity(0.4), radius: 18, y: 6)
+        }
+        .zIndex(1000)
     }
 
     private func permissionCard(_ request: PermissionRequest) -> some View {

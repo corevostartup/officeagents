@@ -228,6 +228,7 @@ final class OfficeStore: ObservableObject {
     @Published private(set) var scenePanY: CGFloat = 0
     /// Pedido de permissão na tela (Permitir / Permitir para sempre / Negar).
     @Published private(set) var pendingPermission: PermissionRequest?
+    @Published private(set) var pendingQuestion: UserQuestion?
     /// Pautas da sala de reuniões (inclui as reuniões antigas, como Atas).
     @Published private(set) var meetings: [MeetingTask] = []
     @Published var meetingPanelID: UUID?
@@ -798,6 +799,10 @@ refresh()
     /// resolve nem deve gastar chamadas; espera autorizar/recadastrar.
     private var authBlockedAgents: Set<UUID> = []
     private var actionPermissionContinuations: [UUID: CheckedContinuation<Bool, Never>] = [:]
+    private var questionContinuations: [UUID: CheckedContinuation<String, Never>] = [:]
+    private var questionQueue: [UserQuestion] = []
+    private var autonomousTasks: Set<UUID> = []
+    private var autonomousFlows: Set<UUID> = []
     private var lastInfirmaryCheck = Date.distantPast
     /// Falhas consecutivas da verificação de saúde: uma falha única
     /// não interna ninguém (pode ser oscilação do provedor/rede).
@@ -1151,6 +1156,23 @@ refresh()
                 engine.edit(agent)
             }
             UserDefaults.standard.set(true, forKey: kokoroSeedKey)
+            saveAPIsAndSkills()
+            save()
+        }
+        // Flow já adicionada como API nossa e vinculada a todos:
+        // o agente sabe pelo contexto da API vinculada e chama
+        // flow_gerar, sem navegar. Excluir não volta (marcador).
+        let flowSeedKey = companyKey("flowAPISeeded.v1")
+        if !apis.contains(where: { $0.baseURL.contains("flow.google.com") }),
+           !UserDefaults.standard.bool(forKey: flowSeedKey) {
+            let flow = ExternalAPIConfig.flowGoogle
+            apis.insert(flow, at: 0)
+            for actor in engine.actors where !actor.agent.apiIDs.contains(flow.id) {
+                var agent = actor.agent
+                agent.apiIDs.append(flow.id)
+                engine.edit(agent)
+            }
+            UserDefaults.standard.set(true, forKey: flowSeedKey)
             saveAPIsAndSkills()
             save()
         }
@@ -4279,6 +4301,61 @@ refresh()
 
     /// Permissão por tipo de ação dentro da tarefa (API, salvar arquivo),
     /// no mesmo cartão Permitir / Permitir para sempre / Negar.
+
+    /// Pergunta ao Diretor no meio da tarefa: cartão na tela com
+    /// opções ou resposta livre. Só esta tarefa espera; o resto
+    /// da empresa e do fluxo segue trabalhando.
+    func askUser(agent: Agent, task: AgentTask, question: String,
+                 options: [String]) async -> String {
+        if autonomousTasks.contains(task.id)
+            || (task.flowID.map { autonomousFlows.contains($0) } ?? false) {
+            logTaskStep(agent: agent, task: task,
+                        "Pergunta evitada: Diretor mandou decidir sozinho nesta tarefa/fluxo.")
+            return "Decida sozinho, sem perguntar de novo nesta tarefa/fluxo."
+        }
+        var q = UserQuestion(agentID: agent.id, agentName: agent.name,
+                             taskID: task.id, question: question,
+                             options: Array(options.prefix(4)))
+        q.agentColorHex = agent.identityColor.hex
+        logTaskStep(agent: agent, task: task,
+                    "Perguntando ao Diretor: \(question)")
+        engine.setBubble(agent.id, "Esperando sua resposta…",
+                         style: .normal, seconds: 3600)
+        let answer = await withCheckedContinuation { continuation in
+            questionContinuations[q.id] = continuation
+            questionQueue.append(q)
+            if pendingQuestion == nil {
+                pendingQuestion = questionQueue.removeFirst()
+            }
+            refresh()
+        }
+        logTaskStep(agent: agent, task: task,
+                    "Diretor respondeu: \(answer)")
+        return answer
+    }
+
+    func answerQuestion(_ answer: String) {
+        guard let q = pendingQuestion else { return }
+        if answer == "__autonomo_tarefa__" {
+            autonomousTasks.insert(q.taskID)
+        }
+        if answer == "__autonomo_fluxo__" {
+            autonomousTasks.insert(q.taskID)
+            if let flowID = engine.actors.flatMap({ $0.agent.tasks })
+                .first(where: { $0.id == q.taskID })?.flowID {
+                autonomousFlows.insert(flowID)
+            }
+        }
+        let answer = answer.hasPrefix("__autonomo")
+            ? "Ignore a pergunta e decida sozinho. Não pergunte de novo nesta tarefa/fluxo."
+            : answer
+        pendingQuestion = questionQueue.isEmpty
+            ? nil : questionQueue.removeFirst()
+        questionContinuations.removeValue(forKey: q.id)?
+            .resume(returning: answer)
+        refresh()
+    }
+
     private func requestActionPermission(agent: Agent, task: AgentTask, actionKey: String,
                                          title: String, detail: String,
                                          allowAlways: Bool = true,
@@ -5341,6 +5418,8 @@ refresh()
         var tipo: String?
         var proporcao: String?
         var modelo: String?
+        var pergunta: String?
+        var opcoes: [String]?
     }
 
     private struct FlowStepAction: Decodable {
@@ -6076,6 +6155,7 @@ refresh()
         {"acao":"api","api":"nome da API","metodo":"GET","caminho":"/caminho?consulta=...","corpo":""}
         {"acao":"salvar_documento","arquivo":"nome.txt","pasta":"Área de Trabalho","conteudo":"texto completo do documento"}
         {"acao":"hyperframes","arquivo":"video.mp4","formato":"mp4","fps":30,"arquivos":["/caminho/no/Drive/cena1.jpg","/caminho/no/Drive/narracao.wav"],"conteudo":"HTML completo da composição HyperFrames"}
+        PERGUNTA AO DIRETOR: só quando houver um buraco obrigatório na tarefa que só o Diretor pode responder e sem o qual é impossível continuar. Empresa autônoma: decida sozinho tudo que der para decidir; nunca pergunte por confirmação, preferência menor ou autorização repetida. {"acao":"perguntar_usuario","pergunta":"Qual tema?","opcoes":["Opção A","Opção B"]}
         {"acao":"flow_gerar","tipo":"video","proporcao":"9:16","conteudo":"prompt visual completo para o Google Flow"}
         {"acao":"narrar","arquivo":"narracao.wav","conteudo":"texto completo da narração, cena a cena"}
         NARRAÇÃO (voz local do Mac, grátis, sem chave): a ação "narrar" gera o áudio da narração em pt-BR e salva no Drive; só conclua com o caminho devolvido. Para o vídeo final, passe o .wav em "arquivos" da ação hyperframes e inclua na composição um elemento <audio class="clip" src="assets/narracao.wav" data-start="0" data-duration="DURAÇÃO">; o tempo de cada imagem (data-start/data-duration de cada clip) deve acompanhar os trechos da narração.
@@ -6110,7 +6190,7 @@ refresh()
         {"acao":"navegador","operacao":"baixar","url":"https://exemplo.com/arquivo.pdf"}
         Salvar/baixar do navegador cai direto no Drive dos agentes deste escritório, na pasta do projeto/agente da tarefa, com registro de origem — nunca em Downloads solto. salvar_texto guarda o texto da página como documento; salvar_imagem guarda a imagem da página (seletor ou texto alternativo; sem seletor, a maior imagem); baixar baixa o arquivo do link/URL (ex.: vídeo gerado numa ferramenta web). Cada salvamento pede autorização do usuário.
         Você pode abrir várias abas suas ao mesmo tempo ("aba":"nova"); sem "aba", usa sua aba mais recente; "aba":"1" usa a primeira aba acessível a você. Aba do usuário compartilhada com você aparece no quadro do escritório e pode ser usada pelo nome do site em "aba" (ex.: "aba":"gmail"), respeitando seu nível: só leitura lê, leitura e ação também clica/preenche/navega. Aba sem autorização você não vê nem tenta usar. Nunca digite login ou senha do usuário: se a página pedir login, pare e avise no resumo.
-        ROTA OBRIGATÓRIA: se a tarefa diz "no Flow", "na aba X", "no/pelo navegador" ou nomeia uma ferramenta web, você executa VOCÊ MESMO no navegador interno, na aba autorizada: acessar a aba pelo nome do site ({"acao":"navegador","operacao":"ler","aba":"flow"} — aba já aberta não precisa de URL; nunca mande abrir com URL vazia), ler os ELEMENTOS CLICÁVEIS e CAMPOS que a leitura devolve, preencher o campo de prompt usando o seletor exato listado, com o PROMPT DE VERDADE no campo "texto": a descrição visual completa do que deve ser gerado (assunto, cena, estilo, luz, enquadramento), montada da tarefa e das conversas anteriores — NUNCA palavra de status ("pronto", "ok", "feito", "gerar"): o app recusa texto assim sem digitar nada. Ao preencher, o app dá o play sozinho e só declara enviado com a GERAÇÃO CONFIRMADA começando (indicador de geração ou imagem nova) — prompt escrito parado na tela não é geração, e você NÃO espera o Diretor clicar em gerar. Se o retorno disser GERAÇÃO NÃO CONFIRMADA, a tarefa falha declarada: nunca salve imagem antiga da página, nunca crie documento de texto de registro/bloqueio e nunca conclua. Com a geração confirmada, esperar a imagem nova (operacao esperar salva no seu Drive dos agentes; ou salvar_imagem sem seletor, que pega só a imagem nova gerada depois do play). Só conclua com o caminho desse arquivo no Drive. Não repita preencher nem clicar em gerar depois do envio. Não fique relendo a mesma página sem agir: leitura repetida sem mudança não é progresso. Isso NÃO é gerar pelo modelo de imagem e NÃO é delegar a quem gera imagem, salvo se o usuário pedir expressamente o modelo. Se a aba não estiver autorizada ou o navegador estiver desligado para você, conclua registrando exatamente isso e o que falta — nunca finja conclusão nem troque o caminho por outro provedor sem avisar.
+        ROTA FLOW: se só existe um caminho disponível (só a API Flow vinculada, ou só a página/aba autorizada), use esse sem perguntar. Se existem os dois, quem decide é o Diretor na tarefa: "pela API" = flow_gerar; "na página/na aba/no navegador" = navegador. Sem indicação e com os dois, use a API flow_gerar. ROTA OBRIGATÓRIA: se a tarefa diz "no Flow", "na aba X", "no/pelo navegador" ou nomeia uma ferramenta web, você executa VOCÊ MESMO no navegador interno, na aba autorizada: acessar a aba pelo nome do site ({"acao":"navegador","operacao":"ler","aba":"flow"} — aba já aberta não precisa de URL; nunca mande abrir com URL vazia), ler os ELEMENTOS CLICÁVEIS e CAMPOS que a leitura devolve, preencher o campo de prompt usando o seletor exato listado, com o PROMPT DE VERDADE no campo "texto": a descrição visual completa do que deve ser gerado (assunto, cena, estilo, luz, enquadramento), montada da tarefa e das conversas anteriores — NUNCA palavra de status ("pronto", "ok", "feito", "gerar"): o app recusa texto assim sem digitar nada. Ao preencher, o app dá o play sozinho e só declara enviado com a GERAÇÃO CONFIRMADA começando (indicador de geração ou imagem nova) — prompt escrito parado na tela não é geração, e você NÃO espera o Diretor clicar em gerar. Se o retorno disser GERAÇÃO NÃO CONFIRMADA, a tarefa falha declarada: nunca salve imagem antiga da página, nunca crie documento de texto de registro/bloqueio e nunca conclua. Com a geração confirmada, esperar a imagem nova (operacao esperar salva no seu Drive dos agentes; ou salvar_imagem sem seletor, que pega só a imagem nova gerada depois do play). Só conclua com o caminho desse arquivo no Drive. Não repita preencher nem clicar em gerar depois do envio. Não fique relendo a mesma página sem agir: leitura repetida sem mudança não é progresso. Isso NÃO é gerar pelo modelo de imagem e NÃO é delegar a quem gera imagem, salvo se o usuário pedir expressamente o modelo. Se a aba não estiver autorizada ou o navegador estiver desligado para você, conclua registrando exatamente isso e o que falta — nunca finja conclusão nem troque o caminho por outro provedor sem avisar.
         Pedir ajuda a outro agente é bem-vindo quando há necessidade real de outra especialidade (use o quadro do escritório para escolher o responsável), de forma organizada: declare a necessidade e o resultado esperado, um colega por vez, o resultado volta para você e você encerra — sem pedir a mesma coisa para vários, sem cadeia de validação e sem duplicar arquivo já entregue. Ajuda não substitui a execução que a tarefa pediu a você quando você tem acesso:
         {"acao":"pedir_ajuda","agente":"NomeDoColega","pedido":"parte específica de que preciso e o resultado esperado"}
         O pedido vira tarefa na fila do colega, com autorização do usuário, e o resultado volta para você continuar e encerrar. Não peça ajuda em loop, nem a mesma ajuda a outro colega depois que um já respondeu, nem para você mesmo.
@@ -6395,6 +6475,18 @@ refresh()
                     }
                 }
                 conversation += "\n\nResultado da ação (passo \(step + 1)):\n\(outcomeForModel)\n\nContinue: próxima ação em JSON. Se a tarefa pede salvar documento, salve agora com a conclusão baseada nesses dados."
+            case "perguntar_usuario", "perguntar", "pergunta":
+                let question = (action.pergunta ?? action.texto ?? "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if question.isEmpty {
+                    conversation += "\n\nResultado da ação: pergunta vazia recusada. Continue sem perguntar ou conclua."
+                    continue
+                }
+                thinkingBubble(agent, "Esperando sua resposta…")
+                let answer = await askUser(
+                    agent: agent, task: task, question: question,
+                    options: action.opcoes ?? [])
+                conversation += "\n\nResposta do Diretor para \"\(question)\": \(answer)\nContinue a tarefa com essa resposta, sem perguntar de novo a mesma coisa. Próxima ação em JSON."
             case "flow_gerar", "flow", "gerar_no_flow":
                 if noSave {
                     conversation += "\n\nResultado da ação: RECUSADO pelo app. O Diretor pediu SEM SALVAR — não gere no Flow. Entregue o resultado na conclusão, em JSON."

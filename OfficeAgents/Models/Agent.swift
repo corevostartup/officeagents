@@ -1144,6 +1144,16 @@ struct Agent: Identifiable, Codable, Equatable {
 }
 
 /// Pedido de permissão aguardando o usuário: Permitir / Permitir para sempre / Negar.
+struct UserQuestion: Identifiable, Equatable {
+    let id = UUID()
+    let agentID: UUID
+    let agentName: String
+    let taskID: UUID
+    let question: String
+    var options: [String] = []
+    var agentColorHex: UInt32? = nil
+}
+
 struct PermissionRequest: Identifiable, Equatable {
     let id = UUID()
     let agentID: UUID

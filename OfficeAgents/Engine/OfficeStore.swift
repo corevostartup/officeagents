@@ -3799,13 +3799,16 @@ refresh()
                              reserves: [UUID], pauta: [UUID],
                              startHour: Int?, startMinute: Int?,
                              dependsOnSteps: [Int])],
-                    origin: String) -> String {
+                    origin: String, name: String? = nil) -> String {
         let valid = steps.filter { engine.agent($0.agentID) != nil
             && !$0.instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         guard valid.count >= 2 else {
             return "ERRO: fluxo precisa de pelo menos 2 etapas com agentes válidos."
         }
         let flowID = UUID()
+        // Nome opcional: o do Diretor, ou automático das etapas.
+        let flowName = FlowRoutine.resolvedName(
+            name, instructions: valid.map(\.instruction))
         var previous: (taskID: UUID, agentID: UUID, label: String)?
         var createdByStep: [Int: UUID] = [:]
         var lines: [String] = []
@@ -3824,6 +3827,7 @@ refresh()
             task.flowStartHour = step.startHour
             task.flowStartMinute = step.startMinute
             task.flowID = flowID
+            task.flowName = flowName
             task.flowStep = index + 1
             task.flowTotal = valid.count
             let depSteps = step.dependsOnSteps.filter {
@@ -3838,9 +3842,9 @@ refresh()
                 task.dependsOnTaskID = previous.taskID
                 task.dependsOnAgentID = previous.agentID
                 task.dependsOnLabel = previous.label
-                task.log = [TaskLogEntry(text: "Etapa \(index + 1) de \(valid.count) do fluxo (\(origin)): aguardando \(previous.label) concluir para entrar na fila.")]
+                task.log = [TaskLogEntry(text: "Etapa \(index + 1) de \(valid.count) do fluxo \"\(flowName)\" (\(origin)): aguardando \(previous.label) concluir para entrar na fila.")]
             } else {
-                task.log = [TaskLogEntry(text: "Etapa 1 de \(valid.count) do fluxo (\(origin)): liberada, entra na fila agora.")]
+                task.log = [TaskLogEntry(text: "Etapa 1 de \(valid.count) do fluxo \"\(flowName)\" (\(origin)): liberada, entra na fila agora.")]
             }
             createdByStep[index + 1] = task.id
             agent.tasks.append(task)
@@ -3853,7 +3857,7 @@ refresh()
         lastTaskCheck = .distantPast
         checkPendingTasks()
         refresh()
-        return "Fluxo criado com \(valid.count) etapas em cadeia:\n" + lines.joined(separator: "\n")
+        return "Fluxo \"\(flowName)\" criado com \(valid.count) etapas em cadeia:\n" + lines.joined(separator: "\n")
             + "\nCada etapa só começa quando a anterior concluir; a entrega passa automaticamente para a próxima."
     }
 
@@ -3875,6 +3879,15 @@ refresh()
     /// reabrir (checkFlowRoutines).
     private func normalizedFlowRoutine(_ routine: FlowRoutine) -> FlowRoutine {
         var routine = routine
+        // Nome opcional: em branco ou automático se refaz das
+        // etapas; nome dado pelo Diretor fica como está.
+        if routine.nameIsAutomatic == true
+            || routine.name.trimmingCharacters(
+                in: .whitespacesAndNewlines).isEmpty {
+            routine.name = FlowRoutine.automaticName(
+                instructions: routine.steps.map(\.instruction))
+            routine.nameIsAutomatic = true
+        }
         let times = routine.scheduleTimes
         routine.timesPerDay = times
         if let first = times.first {
@@ -3952,7 +3965,7 @@ refresh()
              reserves: $0.reserves, pauta: $0.pauta,
              startHour: $0.startHour, startMinute: $0.startMinute,
              dependsOnSteps: $0.dependsOnSteps ?? [])
-        }, origin: origin)
+        }, origin: origin, name: routine.name)
     }
 
     /// Relógio das rotinas de fluxo: nos dias marcados (ou todo
@@ -6711,7 +6724,7 @@ refresh()
         {"acao":"pedir_ajuda","agente":"NomeDoColega","pedido":"parte específica de que preciso e o resultado esperado"}
         O pedido vira tarefa na fila do colega, com autorização do usuário, e o resultado volta para você continuar e encerrar. Não peça ajuda em loop, nem a mesma ajuda a outro colega depois que um já respondeu, nem para você mesmo.
         FLUXO EM CADEIA (linha de produção): quando o trabalho tem etapas que dependem uma da outra (ex.: roteiro → imagens → animação → publicação), monte a cadeia de uma vez; cada etapa só começa quando a anterior concluir de verdade, e a entrega (resultado e arquivos) passa automaticamente para a próxima etapa:
-        {"acao":"fluxo","etapas":[{"agente":"Responsável","pedido":"etapa 1 completa, com o resultado esperado e onde salvar","reservas":["ReservaSeEleFalhar"],"pauta":["QuemDecideJunto1","QuemDecideJunto2"]},{"agente":"OutroColega","pedido":"etapa 2, usando a entrega da etapa 1"}]}
+        {"acao":"fluxo","titulo":"nome curto do fluxo (opcional; sem ele o sistema nomeia pelas etapas)","etapas":[{"agente":"Responsável","pedido":"etapa 1 completa, com o resultado esperado e onde salvar","reservas":["ReservaSeEleFalhar"],"pauta":["QuemDecideJunto1","QuemDecideJunto2"]},{"agente":"OutroColega","pedido":"etapa 2, usando a entrega da etapa 1"}]}
         "reservas" é opcional: se o responsável não conseguir, o próximo reserva assume a etapa automaticamente. "pauta" é opcional: etapa de decisão coletiva, os agentes listados opinam e o responsável sintetiza a decisão antes de pôr em prática. "horario" é opcional ("HH:MM"): a etapa só começa nesse horário e com as dependências concluídas. "depende" é opcional, lista de números de etapas que precisam concluir antes desta: sem ele, depende da anterior; com "depende":[1] nas etapas 2, 3 e 4, elas rodam simultâneas após a 1; a etapa 7 com "depende":[1,4,5] só começa quando 1, 4 e 5 concluírem.
         Use o quadro do escritório para escolher o responsável certo de cada etapa. Depois de criar o fluxo, conclua a sua tarefa resumindo a cadeia montada; não execute as etapas você mesmo.
         REGRA DE EXIBIÇÃO: por padrão documento/arquivo (inclusive no Folha ou outra ferramenta externa) é feito e salvo em segundo plano, sem abrir nem exibir na tela do Diretor; a ação "abrir" é recusada pelo app sem pedido expresso dele para mostrar na tela ou fazer no PC. Com esse pedido expresso, você pode abrir o app do Folha ({\"acao\":\"abrir\",\"aplicativo\":\"Folha\"}) ou o documento/link criado e deixar aberto, mantendo a cópia no Drive dos agentes salvo o "sem salvar".
@@ -7487,7 +7500,7 @@ refresh()
                             (step.pauta ?? []).compactMap { agentID(named: $0) },
                             hour, minute, step.depende ?? [])
                 }
-                let outcome = createFlow(steps: steps, origin: "montado por \(agent.name)")
+                let outcome = createFlow(steps: steps, origin: "montado por \(agent.name)", name: action.titulo)
                 logTaskStep(agent: agent, task: task, String(outcome.prefix(300)))
                 actionLog.append(cleanOutcomeSummary(outcome, limit: 180))
                 engine.logEvent(agent, outcome)

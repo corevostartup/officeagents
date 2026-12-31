@@ -858,6 +858,8 @@ struct OfficeView: View {
     @State private var flowDetailsID: UUID?
     @State private var flowDetailsStepID: UUID?
     @State private var flowRoutineOn = false
+    /// Nome do fluxo (opcional): vazio = sistema nomeia pelas etapas.
+    @State private var flowNameDraft = ""
     /// Programação da rotina: todo dia ou dias marcados, e os
     /// horários de cada execução no dia (quantas vezes por dia).
     @State private var flowRoutineEveryDay = true
@@ -928,6 +930,10 @@ struct OfficeView: View {
         /// (registrado no log da primeira etapa); senão o título
         /// da primeira etapa, como o painel já mostrava.
         var name: String {
+            if let given = steps.first?.task.flowName,
+               !given.trimmingCharacters(in: .whitespaces).isEmpty {
+                return given
+            }
             if let log = steps.first?.task.log?.first?.text,
                let start = log.range(of: "rotina \""),
                let end = log.range(of: "\"", range: start.upperBound..<log.endIndex) {
@@ -4401,7 +4407,7 @@ struct OfficeView: View {
                         .font(.system(size: 11)).foregroundStyle(Theme.muted)
                 }
                 Spacer()
-                Button { editingFlowRoutineID = nil; showingFlowForm = true } label: {
+                Button { editingFlowRoutineID = nil; flowNameDraft = ""; showingFlowForm = true } label: {
                     Label("Novo fluxo", systemImage: "plus.circle.fill")
                         .font(.system(size: 11, weight: .semibold))
                 }
@@ -4782,6 +4788,7 @@ struct OfficeView: View {
                         flowDrafts.append((nil, "", [], false, [], false, Date()))
                     }
                     editingFlowRoutineID = nil
+                    flowNameDraft = flow.name
                     flowDetailsID = nil
                     showingFlowForm = true
                 } label: {
@@ -4809,6 +4816,7 @@ struct OfficeView: View {
                         flowDrafts.append((nil, "", [], false, [], false, Date()))
                     }
                     editingFlowRoutineID = nil
+                    flowNameDraft = flow.name
                     showingFlowForm = true
                 } label: {
                     Label("Editar fluxo", systemImage: "pencil")
@@ -5206,6 +5214,7 @@ struct OfficeView: View {
     }
 
     private func resetFlowRoutineForm() {
+        flowNameDraft = ""
         flowRoutineOn = false
         flowRoutineEveryDay = true
         flowRoutineTimes = [Date()]
@@ -5219,6 +5228,9 @@ struct OfficeView: View {
     private func editFlowRoutine(_ routine: FlowRoutine) {
         let calendar = Calendar.current
         editingFlowRoutineID = routine.id
+        // Nome automático volta em branco (se refaz das etapas);
+        // nome do Diretor aparece para ele manter ou trocar.
+        flowNameDraft = routine.nameIsAutomatic == true ? "" : routine.name
         flowRoutineOn = true
         flowRoutineEveryDay = routine.weekdays.isEmpty
         flowRoutineWeekdays = Set(routine.weekdays)
@@ -5315,6 +5327,18 @@ struct OfficeView: View {
             }
             ThinScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    flowFieldLabel("Nome do fluxo (opcional)")
+                    TextField("Deixe vazio e o sistema nomeia pelas etapas",
+                              text: $flowNameDraft)
+                        .textFieldStyle(AppTextFieldStyle())
+                    if flowNameDraft.trimmingCharacters(
+                        in: .whitespacesAndNewlines).isEmpty {
+                        let preview = FlowRoutine.automaticName(
+                            instructions: flowDrafts.map(\.text))
+                        Text("Nome automático: \(preview)")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Theme.muted)
+                    }
                     flowFieldLabel("Etapas do fluxo")
                     ForEach(flowDrafts.indices, id: \.self) { index in
                         // Cada etapa é um bloco próprio: cartão com
@@ -5704,7 +5728,11 @@ struct OfficeView: View {
                     }
                     let draftRoutine = FlowRoutine(
                         id: editingFlowRoutineID ?? UUID(),
-                        name: steps.first?.instruction.split(separator: "\n").first.map(String.init) ?? "Fluxo em desenvolvimento",
+                        name: FlowRoutine.resolvedName(
+                            flowNameDraft,
+                            instructions: steps.map(\.instruction)),
+                        nameIsAutomatic: flowNameDraft.trimmingCharacters(
+                            in: .whitespacesAndNewlines).isEmpty,
                         steps: steps, hour: 9, minute: 0,
                         isEnabled: false, isDraft: true)
                     if editingFlowRoutineID != nil {
@@ -5757,8 +5785,11 @@ struct OfficeView: View {
                         }.sorted { $0.minutesOfDay < $1.minutesOfDay }
                         let routine = FlowRoutine(
                             id: editingFlowRoutineID ?? UUID(),
-                            name: steps.first?.instruction
-                                .split(separator: "\n").first.map(String.init) ?? "Fluxo",
+                            name: FlowRoutine.resolvedName(
+                                flowNameDraft,
+                                instructions: steps.map(\.instruction)),
+                            nameIsAutomatic: flowNameDraft.trimmingCharacters(
+                                in: .whitespacesAndNewlines).isEmpty,
                             steps: steps.map {
                                 FlowRoutine.Step(agentID: $0.agentID,
                                                  instruction: $0.instruction,
@@ -5780,10 +5811,11 @@ struct OfficeView: View {
                         }
                         resetFlowRoutineForm()
                     } else {
-                        store.createFlow(steps: steps, origin: "montado pelo Diretor")
+                        store.createFlow(steps: steps, origin: "montado pelo Diretor", name: flowNameDraft)
                     }
                     showingFlowForm = false
                     showingFlows = true
+                    flowNameDraft = ""
                     flowDrafts = [(nil, "", [], false, [], false, Date()), (nil, "", [], false, [], false, Date())]
                 } label: {
                     Text(flowRoutineOn
@@ -5844,7 +5876,7 @@ struct OfficeView: View {
                         Text("Log geral de todos os agentes").font(.system(size: 11)).foregroundStyle(Theme.muted)
                     }
                     Spacer()
-                    Button { editingFlowRoutineID = nil; showingFlowForm = true } label: {
+                    Button { editingFlowRoutineID = nil; flowNameDraft = ""; showingFlowForm = true } label: {
                         Label("Novo fluxo", systemImage: "arrow.triangle.branch")
                             .font(.system(size: 11, weight: .semibold))
                     }

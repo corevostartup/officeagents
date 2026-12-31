@@ -557,6 +557,9 @@ struct AgentTask: Identifiable, Codable, Equatable {
     /// anterior (dependsOnTaskID, de outro agente) concluir de
     /// verdade; a entrega dela é injetada na instrução desta.
     var flowID: UUID? = nil
+    /// Nome do fluxo: o que o Diretor deu, ou o automático
+    /// gerado das etapas quando ele deixou em branco.
+    var flowName: String? = nil
     var flowStep: Int? = nil
     var flowTotal: Int? = nil
     var dependsOnTaskID: UUID? = nil
@@ -607,6 +610,10 @@ struct FlowRoutine: Identifiable, Codable, Equatable {
     }
     var id = UUID()
     var name: String
+    /// Nome gerado pelo sistema (Diretor deixou em branco):
+    /// ao editar as etapas, o nome se refaz sozinho. Nome
+    /// dado pelo Diretor nunca é trocado. Nil = rotina antiga.
+    var nameIsAutomatic: Bool? = nil
     var steps: [Step]
     /// Primeiro horário do dia (compatibilidade com rotinas
     /// salvas antes da programação com vários horários).
@@ -656,6 +663,48 @@ struct FlowRoutine: Identifiable, Codable, Equatable {
     }
     func runsOn(weekday: Int) -> Bool {
         weekdays.isEmpty || weekdays.contains(weekday)
+    }
+
+    /// Nome automático claro a partir das etapas: primeira
+    /// frase da primeira etapa, limpa e curta. Sem etapa com
+    /// texto, nome genérico com a contagem — nunca vazio.
+    static func automaticName(instructions: [String]) -> String {
+        for instruction in instructions {
+            let firstLine = instruction
+                .split(separator: "\n")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .first { !$0.isEmpty } ?? ""
+            var text = firstLine
+            // Só a primeira frase, sem pontuação final.
+            if let dot = text.firstIndex(of: "."),
+               text.distance(from: text.startIndex, to: dot) > 12 {
+                text = String(text[..<dot])
+            }
+            text = text.trimmingCharacters(
+                in: CharacterSet(charactersIn: " \t.:;,-–—\"“”'"))
+            guard text.count >= 4 else { continue }
+            if text.count > 56 {
+                var cut = String(text.prefix(56))
+                if let space = cut.lastIndex(of: " ") {
+                    cut = String(cut[..<space])
+                }
+                text = cut.trimmingCharacters(
+                    in: CharacterSet(charactersIn: " ,;:-–—")) + "…"
+            }
+            return text.prefix(1).uppercased() + text.dropFirst()
+        }
+        return instructions.count > 1
+            ? "Fluxo em cadeia · \(instructions.count) etapas"
+            : "Fluxo em cadeia"
+    }
+
+    /// Nome final: o do Diretor, se ele deu; senão o automático.
+    static func resolvedName(_ given: String?,
+                             instructions: [String]) -> String {
+        let trimmed = (given ?? "").trimmingCharacters(
+            in: .whitespacesAndNewlines)
+        return trimmed.isEmpty
+            ? automaticName(instructions: instructions) : trimmed
     }
 }
 

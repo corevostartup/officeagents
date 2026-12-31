@@ -14998,16 +14998,7 @@ refresh()
         }
         let folder = driveAgentFolder(root: root, project: project,
                                       agentName: agentName)
-        // Nome pedido na tarefa (sequência 0001.mp4 etc.) vence o
-        // nome sugerido pelo site: o editor junta pela numeração.
-        var finalName = suggestedName
-        if let instruction = runningTask?.instruction,
-           let match = instruction.range(
-               of: #"[0-9]{4}\.(mp4|mov|webm|png|jpg|jpeg|webp)"#,
-               options: .regularExpression) {
-            finalName = String(instruction[match])
-        }
-        let destination = uniqueDriveURL(in: folder, fileName: finalName)
+        let destination = uniqueDriveURL(in: folder, fileName: suggestedName)
         // Registro ao concluir fica com o delegate, que chama
         // finishBrowserDownload com este destino.
         pendingBrowserDownloads[destination.path] =

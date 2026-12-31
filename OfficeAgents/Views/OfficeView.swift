@@ -1869,11 +1869,15 @@ struct OfficeView: View {
             .buttonStyle(ChromeButton(topIcon: true))
             .fastTooltip("Diretor")
             .accessibilityLabel("Diretor")
-            Button { store.brainPanelVisible = true } label: {
+            Button {
+                if !store.openBrainInObsidian() {
+                    store.brainPanelVisible = true
+                }
+            } label: {
                 Image(systemName: "brain.head.profile")
             }
             .buttonStyle(ChromeButton(topIcon: true))
-            .fastTooltip("Cérebro")
+            .fastTooltip("Cérebro — grafo no Obsidian")
             .accessibilityLabel("Cérebro")
             Button { store.browserPanelVisible = true } label: {
                 ZStack(alignment: .bottom) {
@@ -8448,7 +8452,7 @@ struct APIEditor: View {
         } else if url.contains("stability") {
             specific = "Gera música (créditos). Pegue a chave nos links e cole no campo de chave."
         } else if url.contains("obsidian://") {
-            specific = "Você só aponta o diretório do cofre (ou aceita o padrão). Os agentes lembram tarefas, habilidades e regras e acessam a memória uns dos outros; o grafo abre na tela Cérebro e o mesmo cofre abre no Obsidian. Sem chave."
+            specific = "Você só aponta o diretório do cofre (ou aceita o padrão). Os agentes lembram tarefas, habilidades e regras e acessam a memória uns dos outros; o botão Cérebro abre o grafo no Obsidian de verdade; sem Obsidian instalado, mostra a reserva interna. Sem chave."
         } else if url.contains("ffmpeg") || name.lowercased().contains("ffmpeg") {
             specific = "Edição de vídeo local: o agente manda cenas/tempos/narração e o MP4 pronto cai no Drive. Sem chave."
         } else {
@@ -8576,7 +8580,9 @@ struct APIEditor: View {
                                     }
                                     .buttonStyle(ChromeButton())
                                     Button("Abrir Cérebro") {
-                                        store.brainPanelVisible = true
+                                        if !store.openBrainInObsidian() {
+                                            store.brainPanelVisible = true
+                                        }
                                     }
                                     .buttonStyle(ChromeButton())
                                     Button("Abrir no Obsidian") {
@@ -11416,7 +11422,7 @@ struct BrainGraphView: View {
                     Text("Cérebro")
                         .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(Theme.text)
-                    Text("\(store.companyName) · \(health.label)")
+                    Text("\(store.companyName) · \(health.label) · reserva interna (Obsidian não encontrado)")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.muted)
                         .lineLimit(1)
@@ -11437,7 +11443,7 @@ struct BrainGraphView: View {
                     store.openBrainInObsidian()
                 }
                 .buttonStyle(ChromeButton())
-                .help("Abre este cofre no Obsidian (se instalado); senão, a pasta")
+                .help("Abre o grafo deste cofre no Obsidian de verdade")
                 Button { onClose() } label: {
                     Image(systemName: "xmark.circle.fill")
                 }

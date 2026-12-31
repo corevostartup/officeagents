@@ -15175,6 +15175,7 @@ extension OfficeStore {
                 links: ["00-empresa"])
         }
         brainRegenerateIndex()
+        prepareBrainGraphWorkspace(force: false)
     }
 
     private func brainRegenerateIndex() {
@@ -15589,18 +15590,74 @@ extension OfficeStore {
         refresh()
     }
 
-    /// Abre o cofre no Obsidian, se instalado; senão abre a pasta.
-    func openBrainInObsidian() {
+    /// Obsidian de verdade instalado neste Mac?
+    var brainObsidianInstalled: Bool {
+        NSWorkspace.shared.urlForApplication(
+            withBundleIdentifier: "md.obsidian") != nil
+    }
+
+    /// Prepara o cofre para abrir no Obsidian já na tela do
+    /// grafo: workspace.json com uma única folha principal do
+    /// tipo "graph" e barras laterais recolhidas. Só escreve
+    /// quando ainda não existe workspace (primeira abertura) ou
+    /// quando o Diretor pede o grafo explicitamente e o
+    /// Obsidian não está rodando — nunca sobrescreve o layout
+    /// de uma sessão viva, que o Obsidian regrava ao sair.
+    private func prepareBrainGraphWorkspace(force: Bool) {
+        let workspace = brainVaultURL.appendingPathComponent(
+            ".obsidian/workspace.json")
+        let exists = FileManager.default.fileExists(
+            atPath: workspace.path)
+        if exists && !force { return }
+        let json = """
+        {"main":{"id":"oa-main","type":"split","children":[{"id":"oa-tabs","type":"tabs","children":[{"id":"oa-graph","type":"leaf","state":{"type":"graph","state":{},"icon":"lucide-git-fork","title":"Graph view"}}],"currentTab":0}],"direction":"vertical"},"left":{"id":"oa-left","type":"split","children":[{"id":"oa-left-tabs","type":"tabs","children":[{"id":"oa-files","type":"leaf","state":{"type":"file-explorer","state":{"sortOrder":"alphabetical"},"icon":"lucide-folder-closed","title":"Files"}}],"currentTab":0}],"direction":"horizontal","width":300,"collapsed":true},"right":{"id":"oa-right","type":"split","children":[{"id":"oa-right-tabs","type":"tabs","children":[{"id":"oa-backlinks","type":"leaf","state":{"type":"backlink","state":{"file":"00-empresa.md","collapseAll":false,"extraContext":false,"sortOrder":"alphabetical","showSearch":false,"searchQuery":"","backlinkCollapsed":false,"unlinkedCollapsed":true},"icon":"links-coming-in","title":"Backlinks"}}],"currentTab":0}],"direction":"horizontal","width":300,"collapsed":true},"left-ribbon":{"hiddenItems":{"switcher:Open quick switcher":false,"graph:Open graph view":false,"canvas:Create new canvas":false,"daily-notes:Open today's daily note":false,"templates:Insert template":false,"command-palette:Open command palette":false}},"active":"oa-graph","lastOpenFiles":["00-empresa.md","indice.md"]}
+        """
+        brainWriteFile(workspace, json)
+    }
+
+    /// Abre o Obsidian de verdade direto no grafo deste cofre.
+    /// Retorna false só quando o Obsidian não está instalado —
+    /// aí quem chama mostra o grafo interno como reserva
+    /// declarada. Com o plugin Advanced URI presente no cofre,
+    /// usa o comando graph:open mesmo com o Obsidian já aberto;
+    /// sem plugin, o workspace só-grafo vale na abertura do
+    /// cofre (a URI oficial só abre cofre/nota, não comanda a
+    /// Graph View de uma sessão viva).
+    @discardableResult
+    func openBrainInObsidian() -> Bool {
         ensureBrainVault()
         let vault = brainVaultURL
-        if let obsidian = NSWorkspace.shared.urlForApplication(
-            withBundleIdentifier: "md.obsidian") {
-            let config = NSWorkspace.OpenConfiguration()
-            NSWorkspace.shared.open(
-                [vault], withApplicationAt: obsidian,
-                configuration: config) { _, _ in }
-        } else {
-            NSWorkspace.shared.open(vault)
+        guard let obsidian = NSWorkspace.shared.urlForApplication(
+            withBundleIdentifier: "md.obsidian") else {
+            return false
         }
+        let running = !NSRunningApplication.runningApplications(
+            withBundleIdentifier: "md.obsidian").isEmpty
+        prepareBrainGraphWorkspace(force: !running)
+        let advancedURI = vault.appendingPathComponent(
+            ".obsidian/plugins/obsidian-advanced-uri")
+        if FileManager.default.fileExists(
+            atPath: advancedURI.path) {
+            var components = URLComponents()
+            components.scheme = "obsidian"
+            components.host = "adv-uri"
+            components.queryItems = [
+                URLQueryItem(
+                    name: "vault",
+                    value: vault.lastPathComponent),
+                URLQueryItem(
+                    name: "commandid", value: "graph:open"),
+            ]
+            if let url = components.url {
+                NSWorkspace.shared.open(url)
+                return true
+            }
+        }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        NSWorkspace.shared.open(
+            [vault], withApplicationAt: obsidian,
+            configuration: config) { _, _ in }
+        return true
     }
 }

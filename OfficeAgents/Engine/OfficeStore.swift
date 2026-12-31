@@ -5916,14 +5916,24 @@ refresh()
             if !line.hasPrefix("/"), let slash = line.range(of: " /") {
                 line = String(line[slash.lowerBound...]).trimmingCharacters(in: .whitespaces)
             }
-            if let paren = line.range(of: " (") {
-                line = String(line[..<paren.lowerBound])
-            }
             guard line.hasPrefix("/") else { continue }
-            var isDir: ObjCBool = false
-            if FileManager.default.fileExists(atPath: line, isDirectory: &isDir),
-               !isDir.boolValue, !found.contains(line) {
-                found.append(line)
+            // Nome pode ter " (2).wav": testa o caminho inteiro e
+            // cortes progressivos, do maior para o menor.
+            var candidates = [line]
+            var rest = line
+            while let cut = rest.range(of: " (", options: .backwards) {
+                rest = String(rest[..<cut.lowerBound])
+                candidates.append(rest)
+            }
+            for cand in candidates {
+                var c = cand.trimmingCharacters(in: .whitespaces)
+                while c.hasSuffix(".") || c.hasSuffix(",") { c.removeLast() }
+                var isDir: ObjCBool = false
+                if FileManager.default.fileExists(atPath: c, isDirectory: &isDir),
+                   !isDir.boolValue, !found.contains(c) {
+                    found.append(c)
+                    break
+                }
             }
         }
         return found

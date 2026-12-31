@@ -1208,6 +1208,28 @@ refresh()
             saveAPIsAndSkills()
             save()
         }
+        // VoiceStudio GGUF já adicionada e vinculada a todos,
+        // como Flow/FFmpeg: cadastro existente do Diretor é
+        // vinculado a todos uma única vez; se não houver, entra
+        // o preset. Excluir depois não volta (marcador).
+        let ggufSeedKey = companyKey("voiceStudioGGUFSeeded.v1")
+        if !UserDefaults.standard.bool(forKey: ggufSeedKey) {
+            let gguf = apis.first(where: {
+                $0.baseURL.contains("127.0.0.1:3900")
+            }) ?? ExternalAPIConfig.voiceStudioGGUF
+            if !apis.contains(where: { $0.id == gguf.id }) {
+                apis.insert(gguf, at: 0)
+            }
+            for actor in engine.actors
+            where !actor.agent.apiIDs.contains(gguf.id) {
+                var agent = actor.agent
+                agent.apiIDs.append(gguf.id)
+                engine.edit(agent)
+            }
+            UserDefaults.standard.set(true, forKey: ggufSeedKey)
+            saveAPIsAndSkills()
+            save()
+        }
         if let data = UserDefaults.standard.data(forKey: skillsKey),
            let saved = try? JSONDecoder().decode([AgentSkillConfig].self, from: data) {
             skills = saved
@@ -6310,7 +6332,7 @@ refresh()
     private func runTaskActions(agent: Agent, task: AgentTask,
                                 model: AgentModelConfig,
                                 baseline: ArtifactBaseline) async throws -> (result: String, success: Bool) {
-        let linkedAPIs = apis.filter { $0.isEnabled && agent.apiIDs.contains($0.id) }
+        var linkedAPIs = apis.filter { $0.isEnabled && agent.apiIDs.contains($0.id) }
         let instructionLower = classificationText(task.instruction)
         let browserDirected = isBrowserDirectedTask(task.instruction)
         // "Sem salvar" expresso do Diretor: a tarefa conclui com
@@ -6321,6 +6343,38 @@ refresh()
             || ["salv", "área de trabalho", "area de trabalho", "desktop"]
                 .contains { instructionLower.contains($0) })
         var agent = agent
+        // Tarefa pede API existente mas não vinculada a este
+        // agente: pergunta ao Diretor no cartão e, aprovando,
+        // vincula e retoma a MESMA tarefa sem repetir o pedido.
+        // Recusando, erro declarado. Vale para qualquer API.
+        for api in apis where api.isEnabled
+            && !agent.apiIDs.contains(api.id) {
+            let shortName = api.name
+                .components(separatedBy: "·").first?
+                .trimmingCharacters(in: .whitespaces)
+                .lowercased() ?? api.name.lowercased()
+            guard shortName.count >= 3,
+                  instructionLower.contains(shortName) else { continue }
+            let answer = await askUser(
+                agent: agent, task: task,
+                question: "Esta tarefa pede a API \(api.name), que não está vinculada a \(agent.name). Vincular \(api.name) a este agente e continuar?",
+                options: ["Vincular e continuar", "Não"])
+            if answer.contains("Vincular")
+                || answer.contains("Decida sozinho") {
+                agent.apiIDs.append(api.id)
+                engine.edit(agent)
+                save()
+                linkedAPIs = apis.filter {
+                    $0.isEnabled && agent.apiIDs.contains($0.id)
+                }
+                logTaskStep(agent: agent, task: task,
+                            "Diretor vinculou a API \(api.name) a \(agent.name); tarefa retomando sem repetir o pedido.")
+            } else {
+                let failure = "INTERROMPIDA PELO DIRETOR: vínculo da API \(api.name) recusado pelo Diretor. Tarefa interrompida/cancelada pelo Diretor — não é erro. Nenhum arquivo foi criado."
+                logTaskStep(agent: agent, task: task, failure)
+                return (failure, false)
+            }
+        }
         // Tarefa que pede navegador com a chave desligada: o Diretor
         // permite ali mesmo, na tela, sem caçar configuração — e a
         // tarefa continua em seguida. Negando, falha dizendo o que falta.
@@ -6613,9 +6667,34 @@ refresh()
             }
             switch action.acao.lowercased() {
             case "api":
-                let api = linkedAPIs.first {
+                var api = linkedAPIs.first {
                     $0.name.lowercased() == (action.api ?? "").lowercased()
                 } ?? (linkedAPIs.count == 1 ? linkedAPIs.first : nil)
+                if api == nil,
+                   let existing = apis.first(where: {
+                       $0.isEnabled
+                           && $0.name.lowercased()
+                               == (action.api ?? "").lowercased()
+                   }) {
+                    let answer = await askUser(
+                        agent: agent, task: task,
+                        question: "Esta tarefa pede a API \(existing.name), que não está vinculada a \(agent.name). Vincular \(existing.name) a este agente e continuar?",
+                        options: ["Vincular e continuar", "Não"])
+                    if answer.contains("Vincular")
+                        || answer.contains("Decida sozinho") {
+                        agent.apiIDs.append(existing.id)
+                        engine.edit(agent)
+                        save()
+                        linkedAPIs.append(existing)
+                        api = existing
+                        logTaskStep(agent: agent, task: task,
+                                    "Diretor vinculou a API \(existing.name) a \(agent.name); tarefa retomando sem repetir o pedido.")
+                    } else {
+                        let failure = "INTERROMPIDA PELO DIRETOR: vínculo da API \(existing.name) recusado pelo Diretor. Tarefa interrompida/cancelada pelo Diretor — não é erro."
+                        logTaskStep(agent: agent, task: task, failure)
+                        return (failure, false)
+                    }
+                }
                 guard let api else {
                     actionLog.append("API pedida não está vinculada a este agente.")
                     conversation += "\n\nResultado da ação: a API pedida não está vinculada a você. APIs disponíveis: \(apiNames.isEmpty ? "nenhuma" : apiNames). Siga com a próxima ação em JSON, registrando a limitação."
@@ -9816,12 +9895,17 @@ refresh()
                         return
                     }
                     self.runningTasks.remove(key)
+                    let interruptedByDirector = !outcome.success
+                        && outcome.result.hasPrefix("INTERROMPIDA PELO DIRETOR:")
                     self.appendTaskLog(agentID: agent.id, taskID: task.id,
-                                       outcome.success ? "Tarefa concluída." : "Tarefa não concluída: \(self.cleanOutcomeSummary(outcome.result, limit: 180))")
+                                       outcome.success ? "Tarefa concluída."
+                                       : interruptedByDirector ? "Tarefa interrompida pelo Diretor (não é erro)."
+                                       : "Tarefa não concluída: \(self.cleanOutcomeSummary(outcome.result, limit: 180))")
                     self.currentTaskIDByAgent[agent.id] = nil
                     self.engine.endExecuting(agent.id)
                     self.updateTask(agentID: agent.id, taskID: task.id,
-                                    status: outcome.success ? .done : .failed,
+                                    status: outcome.success ? .done
+                                        : interruptedByDirector ? .interrupted : .failed,
                                     result: outcome.result)
                     if outcome.success {
                         self.markModelSuccess(agent.id)
@@ -9830,7 +9914,7 @@ refresh()
                                         body: "\(agent.name): \(task.title)",
                                         dedupeKey: "taskDone-\(task.id.uuidString)")
                         }
-                    } else {
+                    } else if !interruptedByDirector {
                         self.notify(kind: .taskError, title: "Erro em tarefa",
                                     body: "\(agent.name): \(task.title) — \(String(outcome.result.prefix(180)))",
                                     dedupeKey: "taskError-\(task.id.uuidString)")
@@ -9840,12 +9924,13 @@ refresh()
                         self.engine.setActivity(agent.id, .working, line: String(outcome.result.prefix(60)), speaking: true)
                         self.thinkingStageByAgent[agent.id] = nil
                         self.engine.setBubble(agent.id,
-                                              outcome.success ? "✓ Consegui" : "✗ Não consegui",
+                                              outcome.success ? "✓ Consegui"
+                                                  : interruptedByDirector ? "Interrompida pelo Diretor" : "✗ Não consegui",
                                               style: outcome.success ? .success : .failure, seconds: 20)
                     }
                     if outcome.success {
                         self.noteCEOChainSuccess(agentID: agent.id, taskID: task.id)
-                    } else {
+                    } else if !interruptedByDirector {
                         self.handleCEOChainFailure(agentID: agent.id,
                                                    taskID: task.id,
                                                    reason: outcome.result)

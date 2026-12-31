@@ -6004,7 +6004,7 @@ refresh()
     /// caminho só disponível usa esse sem perguntar; dois
     /// caminhos, a indicação dele na tarefa decide ("pela API"
     /// = flow_gerar; "na aba/no navegador/na página" = página);
-    /// dois sem indicação, API flow_gerar. "No Flow" sozinho é
+    /// sem indicação, aba do navegador. API só com pedido explícito.
     /// o produto, não indicação de navegador.
     private func flowRoute(agent: Agent,
                            instruction: String) -> FlowRoute {
@@ -6014,21 +6014,15 @@ refresh()
                            "api flow", "flow_gerar", "pela api flow"]
             .contains { text.contains($0) }
         let explicitBrowser = isBrowserDirectedTask(instruction)
-        let apiAvailable = linkedFlowAPI(for: agent) != nil
-        let browserAvailable = agent.canUseBrowser
-            && browserTabs(for: agent).contains {
-                ($0.urlString.lowercased().contains("flow")
-                 || $0.title.lowercased().contains("flow")
-                 || $0.urlString.lowercased().contains("labs.google"))
-                    && $0.access(for: agent.id) == .action
-            }
-        switch (apiAvailable, browserAvailable) {
-        case (true, true):
-            return explicitBrowser && !explicitAPI ? .browser : .api
-        case (true, false): return .api
-        case (false, true): return .browser
-        case (false, false): return .unavailable
+        // Decisão do Diretor (31/12): esquece a API Flow como
+        // padrão. Flow é a aba do navegador autorizada; a API
+        // flow_gerar só entra se ele pedir explicitamente
+        // ("pela API"). Sem indicação, aba — e o cartão de
+        // autorização da aba aparece antes de executar.
+        if explicitAPI && !explicitBrowser {
+            return linkedFlowAPI(for: agent) != nil ? .api : .unavailable
         }
+        return .browser
     }
 
     /// Navegador de verdade nesta tarefa: indicação explícita
@@ -6682,6 +6676,17 @@ refresh()
             }
             guard instructionAsksAPI(api, instruction: task.instruction)
             else { continue }
+            // Flow padrão é a aba do navegador: não chamar cartão
+            // de vínculo da API Flow sem pedido explícito de API.
+            let isFlowAPI = api.baseURL.contains("flow.google.com")
+                || api.apiDescription.contains("flow_gerar")
+            if isFlowAPI {
+                let t = classificationText(task.instruction)
+                let explicitAPI = ["pela api", "via api", "api do flow",
+                                   "api flow", "flow_gerar"]
+                    .contains { t.contains($0) }
+                if !explicitAPI { continue }
+            }
             let answer = await askUser(
                 agent: agent, task: task,
                 question: "Esta tarefa pede a API \(api.name), que não está vinculada a \(agent.name). Vincular \(api.name) a este agente e continuar?",
@@ -6743,22 +6748,43 @@ refresh()
         // mesma tela, permitindo ali mesmo em Leitura e ação.
         if browserDirected, agent.canUseBrowser,
            instructionLower.contains("flow"),
-           let flowTab = browserTabs.first(where: {
-               $0.isUserTab && ($0.urlString.lowercased().contains("flow")
-                   || $0.title.lowercased().contains("flow")
-                   || $0.urlString.lowercased().contains("labs.google"))
-           }),
-           flowTab.access(for: agent.id) != .action {
+           !browserTabs(for: agent).contains(where: {
+               ($0.urlString.lowercased().contains("flow")
+                || $0.title.lowercased().contains("flow")
+                || $0.urlString.lowercased().contains("labs.google"))
+                   && $0.access(for: agent.id) == .action
+           }) {
+            let existingFlowTab = browserTabs.first(where: {
+                $0.isUserTab && ($0.urlString.lowercased().contains("flow")
+                    || $0.title.lowercased().contains("flow")
+                    || $0.urlString.lowercased().contains("labs.google"))
+            })
             let allowed = await requestActionPermission(
                 agent: agent, task: task, actionKey: "browser:tab:flow",
                 title: "Autorizar \(agent.name) na aba do Flow?",
-                detail: "Esta tarefa pede criação no Flow, mas \(agent.name) não tem \"Leitura e ação\" na sua aba do Flow. Permitindo, ele usa essa aba logada só para esta e as próximas tarefas, e a tarefa continua agora.",
+                detail: existingFlowTab == nil
+                    ? "Esta tarefa pede criação no Flow e ainda não há aba do Flow no navegador interno. Permitindo, o app abre a aba do Flow e autoriza \(agent.name) nela com \"Leitura e ação\", e a tarefa continua agora."
+                    : "Esta tarefa pede criação no Flow, mas \(agent.name) não tem \"Leitura e ação\" na sua aba do Flow. Permitindo, ele usa essa aba logada para esta e as próximas tarefas, e a tarefa continua agora.",
                 allowAlways: false)
             if allowed {
+                let flowTab = existingFlowTab ?? openBrowserTab(
+                    agent: nil, urlString: "https://flow.google.com",
+                    select: false)
                 setBrowserTabGrant(tabID: flowTab.id, agentID: agent.id,
                                    access: .action)
+                let verified = browserTabs.first(where: { $0.id == flowTab.id })?
+                    .access(for: agent.id) == .action
                 logTaskStep(agent: agent, task: task,
-                            "Diretor autorizou \(agent.name) na aba do Flow (Leitura e ação); tarefa continuando.")
+                            verified
+                            ? "Diretor autorizou \(agent.name) na aba do Flow (Leitura e ação, conferido); tarefa continuando."
+                            : "Autorização da aba do Flow não gravou para \(agent.name).")
+                if !verified {
+                    return ("ERRO: autorização da aba do Flow não gravou para \(agent.name). Nenhum arquivo foi criado; não repita a via.", false)
+                }
+            } else {
+                let failure = "INTERROMPIDA PELO DIRETOR: autorização da aba do Flow recusada pelo Diretor. Tarefa interrompida — não é erro. Nenhum arquivo foi criado."
+                logTaskStep(agent: agent, task: task, failure)
+                return (failure, false)
             }
         }
         // Tarefa de navegador sem acesso não delega nem troca de
@@ -6831,7 +6857,7 @@ refresh()
         {"acao":"navegador","operacao":"baixar","url":"https://exemplo.com/arquivo.pdf"}
         Salvar/baixar do navegador cai direto no Drive dos agentes deste escritório, na pasta do projeto/agente da tarefa, com registro de origem — nunca em Downloads solto. salvar_texto guarda o texto da página como documento; salvar_imagem guarda a imagem da página (seletor ou texto alternativo; sem seletor, a maior imagem); baixar baixa o arquivo do link/URL (ex.: vídeo gerado numa ferramenta web). Cada salvamento pede autorização do usuário.
         Você pode abrir várias abas suas ao mesmo tempo ("aba":"nova"); sem "aba", usa sua aba mais recente; "aba":"1" usa a primeira aba acessível a você. Aba do usuário compartilhada com você aparece no quadro do escritório e pode ser usada pelo nome do site em "aba" (ex.: "aba":"gmail"), respeitando seu nível: só leitura lê, leitura e ação também clica/preenche/navega. Aba sem autorização você não vê nem tenta usar. Nunca digite login ou senha do usuário: se a página pedir login, pare e avise no resumo.
-        ROTA FLOW (decidida pelo app e declarada no contexto desta tarefa — obedeça a linha "ROTA FLOW DESTA TAREFA"): um caminho só disponível usa esse sem perguntar; dois caminhos, a indicação do Diretor decide ("pela API" = flow_gerar; "na aba/no navegador/na página" = navegador); dois sem indicação, API flow_gerar. "No Flow", "criar no Flow" e "usando o Flow" citam o PRODUTO, não são ordem de navegar. Na rota API: uma chamada flow_gerar por vídeo/cena com o prompt visual completo, sem abrir página nem clicar em nada; o app executa na aba autorizada, espera com progresso, salva o arquivo novo no Drive e devolve o caminho. Na rota PÁGINA: acessar a aba pelo nome ({"acao":"navegador","operacao":"ler","aba":"flow"}), preencher o campo de prompt com o PROMPT DE VERDADE usando o seletor exato listado — NUNCA palavra de status ("pronto", "ok", "feito", "gerar"); ao preencher, o app dá o play e só declara enviado com GERAÇÃO CONFIRMADA; sem confirmação, falha declarada, nunca salve imagem antiga nem crie TXT no lugar; com geração confirmada, esperar salva o novo no Drive. Nas duas rotas: só conclua com o caminho do arquivo novo no Drive, não repita a via que falhou e não troque de caminho em silêncio.
+        ROTA FLOW (decidida pelo app e declarada no contexto desta tarefa — obedeça a linha "ROTA FLOW DESTA TAREFA"): um caminho só disponível usa esse sem perguntar; padrão é a ABA do navegador autorizada; API flow_gerar só se o Diretor pedir explicitamente "pela API". Na rota API: uma chamada flow_gerar por vídeo/cena com o prompt visual completo, sem abrir página nem clicar em nada; o app executa na aba autorizada, espera com progresso, salva o arquivo novo no Drive e devolve o caminho. Na rota PÁGINA: acessar a aba pelo nome ({"acao":"navegador","operacao":"ler","aba":"flow"}), preencher o campo de prompt com o PROMPT DE VERDADE usando o seletor exato listado — NUNCA palavra de status ("pronto", "ok", "feito", "gerar"); ao preencher, o app dá o play e só declara enviado com GERAÇÃO CONFIRMADA; sem confirmação, falha declarada, nunca salve imagem antiga nem crie TXT no lugar; com geração confirmada, esperar salva o novo no Drive. Nas duas rotas: só conclua com o caminho do arquivo novo no Drive, não repita a via que falhou e não troque de caminho em silêncio.
         Pedir ajuda a outro agente é bem-vindo quando há necessidade real de outra especialidade (use o quadro do escritório para escolher o responsável), de forma organizada: declare a necessidade e o resultado esperado, um colega por vez, o resultado volta para você e você encerra — sem pedir a mesma coisa para vários, sem cadeia de validação e sem duplicar arquivo já entregue. Ajuda não substitui a execução que a tarefa pediu a você quando você tem acesso:
         {"acao":"pedir_ajuda","agente":"NomeDoColega","pedido":"parte específica de que preciso e o resultado esperado"}
         O pedido vira tarefa na fila do colega, com autorização do usuário, e o resultado volta para você continuar e encerrar. Não peça ajuda em loop, nem a mesma ajuda a outro colega depois que um já respondeu, nem para você mesmo.
@@ -7222,6 +7248,15 @@ refresh()
                     return done
                 }
                 if flowOutcome.hasPrefix("ERRO") {
+                    // Falha de autorização é da mesma aba nas duas
+                    // vias: contingência só repetiria o erro.
+                    if flowOutcome.contains("não está autorizada")
+                        || flowOutcome.contains("só leitura")
+                        || flowOutcome.contains("Navegador não permitido") {
+                        logTaskStep(agent: agent, task: task,
+                                    "Sem contingência: a falha é autorização da aba do Flow, igual nas duas vias.")
+                        return (flowOutcome + " Autorize \(agent.name) na aba do Flow com \"Leitura e ação\" e repita a tarefa.", false)
+                    }
                     // Contingência (item 18): API falhou, uma única
                     // via alternativa pelo navegador, sem loop.
                     logTaskStep(agent: agent, task: task,
@@ -10800,9 +10835,9 @@ refresh()
         - Drive dos agentes: você tem uma área própria de armazenamento no Drive deste escritório (pasta do projeto e sua pasta de agente). Tudo que você cria ou baixa — imagem, vídeo, documento — é salvo lá pelas ações do app (salvar_imagem, baixar, salvar_documento), nunca em Downloads solto, e o Diretor vê no notebook dele. Você não precisa saber o caminho: o app salva na sua pasta e devolve o caminho; conclua citando esse caminho. Isso vale por padrão, mesmo sem o Diretor pedir para salvar — só não salva se ele disser expressamente "sem salvar" ou "não salve": aí você faz, não grava arquivo nenhum e entrega o resultado na conclusão.
         - Navegador interno: quando sua chave de navegador está ligada, você tem abas próprias e pode usar abas do Diretor compartilhadas com você no nível autorizado (só leitura, ou leitura e ação), em segundo plano, sem abrir a tela. Aba já aberta e autorizada se acessa pelo nome do site (ex.: "aba":"flow"), sem URL nova.
         - Documento em ferramenta externa (ex.: Folha): por padrão é feito e salvo em segundo plano, sem abrir o app, o site ou o documento na tela do Diretor e sem exibir nada — crie pela API vinculada ou aba autorizada, guarde a cópia no Drive dos agentes e conclua citando o caminho e o link, se houver. Só abra/mostre se o Diretor pedir expressamente para mostrar na tela ou fazer no PC dele: aí você pode abrir o app do Folha e deixar o documento aberto para ele ver, mantendo a cópia no Drive (salvo o "sem salvar" expresso).
-        - Flow (Google): você tem a API Flow vinculada e gera pela ação nativa "flow_gerar" — é o caminho padrão, sem navegar nem clicar na página. Só execute na página/aba quando o Diretor indicar expressamente "na aba/no navegador/na página" ou quando o contexto da tarefa declarar ROTA FLOW: PÁGINA. "No Flow" sozinho cita o produto, não manda abrir navegador.
+        - Flow (Google): o caminho padrão é a aba do Flow autorizada no navegador interno, executando você mesmo na página. A API flow_gerar só entra se o Diretor pedir explicitamente "pela API" ou o contexto declarar ROTA FLOW: API.
         - Ferramenta web de geração na rota PÁGINA (ex.: Flow quando indicado), fluxo completo que VOCÊ executa: 1) ler a aba autorizada; 2) preencher o campo de prompt com o PROMPT DE VERDADE — a descrição visual completa do que deve ser gerado, montada a partir da tarefa e das conversas anteriores; NUNCA digite palavra de status como "pronto", "ok" ou "feito" no campo, isso não é prompt; 3) o play/gerar: ao preencher, o app clica sozinho no botão de gerar/play e só declara enviado com a geração CONFIRMADA começando — prompt escrito sem gerar não é resultado, e você não espera o Diretor clicar; sem confirmação, a tarefa falha declarada e imagem antiga da página nunca vale; 4) esperar a geração com a operação esperar; 5) só a imagem nova gerada depois do play é salva no seu Drive (o app salva ao detectar durante o esperar, ou você usa salvar_imagem sem seletor); 6) só conclua com o caminho desse arquivo no Drive, sem criar documento de texto não pedido.
-        - Rota das tarefas: "na aba X/no navegador/na página" é executar você mesmo no navegador interno, na aba autorizada. Flow sem indicação de página é pela API flow_gerar vinculada. Nas duas rotas salve o resultado no Drive dos agentes — não é gerar pelo modelo de imagem nem delegar a quem gera imagem, salvo pedido expresso do usuário. Pedir ajuda não substitui a execução que você consegue fazer. Tarefa que pede arquivo/imagem/vídeo só conclui com arquivo real salvo e caminho no resultado; se a aba não estiver autorizada ou o navegador estiver desligado, diga exatamente isso e o que falta, sem fingir conclusão.
+        - Rota das tarefas: "na aba X/no navegador/na página" é executar você mesmo no navegador interno, na aba autorizada. Flow sem indicação é pela aba do navegador autorizada. Nas duas rotas salve o resultado no Drive dos agentes — não é gerar pelo modelo de imagem nem delegar a quem gera imagem, salvo pedido expresso do usuário. Pedir ajuda não substitui a execução que você consegue fazer. Tarefa que pede arquivo/imagem/vídeo só conclui com arquivo real salvo e caminho no resultado; se a aba não estiver autorizada ou o navegador estiver desligado, diga exatamente isso e o que falta, sem fingir conclusão.
         """
         let sharedTabs = browserTabs.filter {
             $0.isUserTab && $0.access(for: agent.id) != nil
@@ -10829,7 +10864,7 @@ refresh()
         // Flow em destaque: descrição enterrada na lista de APIs
         // fazia o agente não identificar a API e abrir o navegador.
         if let flow = linkedFlowAPI(for: agent) {
-            system += "\n\nFLOW — VOCÊ TEM A API DO FLOW VINCULADA: \(flow.name). Para criar imagem/vídeo no Flow use a ação nativa {\"acao\":\"flow_gerar\",\"tipo\":\"video\",\"proporcao\":\"9:16\",\"conteudo\":\"prompt visual completo\"} (uma chamada por cena/vídeo). NÃO abra o Flow no navegador nem use a ação \"api\" para ele, salvo se o Diretor indicar expressamente a página/aba ou o contexto declarar ROTA FLOW: PÁGINA."
+            system += "\n\nFLOW — caminho padrão é a aba do Flow autorizada no navegador interno (ação navegador, aba \"flow\"). A API \(flow.name) / flow_gerar só se o Diretor pedir explicitamente \"pela API\" ou o contexto declarar ROTA FLOW: API."
         }
         // Áudio, regra curta: cada motor na sua API, vários
         // vinculados; a ATIVA é a principal (pedido sem nome),

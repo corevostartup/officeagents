@@ -1561,6 +1561,20 @@ struct ExternalAPIConfig: Identifiable, Codable, Equatable {
             headerName: "X-Api-Key",
             isEnabled: true)
     }
+    /// Flow (Google) como API nossa: o agente chama a ação
+    /// nativa "flow_gerar" e o app executa a sequência na aba
+    /// autorizada. Sem chave: usa a sessão já logada no
+    /// navegador interno, com permissão do Diretor.
+    static var flowGoogle: ExternalAPIConfig {
+        ExternalAPIConfig(
+            name: "Flow · Gerar imagem e vídeo",
+            apiDescription: """
+            Google Flow como API do OfficeAgents: NÃO navegue nem clique na página. Use a ação nativa "flow_gerar" com o prompt visual completo em "conteudo", "tipo" imagem ou video e "proporcao" 9:16 ou 16:9. O app executa sozinho na aba do Flow autorizada pelo Diretor: garante cena/clipe, preenche o prompt limpo, gera, espera com progresso declarado, salva o arquivo novo no Drive e devolve o caminho. Se algo faltar (aba não autorizada, sem crédito, captcha, sessão caída), o erro vem declarado com o estado exato — nunca salve imagem antiga nem crie TXT no lugar.
+            """,
+            baseURL: "https://flow.google.com",
+            authType: .none,
+            isEnabled: true)
+    }
 }
 
 /// Skill cadastrada: instruções reutilizáveis (estilo SKILL.md —

@@ -7643,6 +7643,10 @@ struct APILibraryView: View {
 
     private var items: [Item] {
         [
+            Item(id: "flow", icon: "wand.and.stars", title: "Flow · Gerar imagem e vídeo",
+                 detail: "Google Flow como API nossa: o agente chama flow_gerar e o app executa na aba autorizada, salvando no Drive.",
+                 cost: "Usa sua conta do Flow · sem chave",
+                 preset: .flowGoogle, marker: "flow.google.com"),
             Item(id: "kokoro", icon: "waveform", title: "Kokoro · Narração local rápida",
                  detail: "Narração pt-BR leve e rápida no seu Mac (pm_alex, pm_santa, pf_dora). Motor padrão da narração.",
                  cost: "Grátis · Apache-2.0 · sem chave",

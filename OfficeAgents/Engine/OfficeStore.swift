@@ -5333,6 +5333,9 @@ refresh()
         var etapas: [FlowStepAction]?
         var objetivo: String?
         var entrega: String?
+        var tipo: String?
+        var proporcao: String?
+        var modelo: String?
     }
 
     private struct FlowStepAction: Decodable {
@@ -6068,6 +6071,7 @@ refresh()
         {"acao":"api","api":"nome da API","metodo":"GET","caminho":"/caminho?consulta=...","corpo":""}
         {"acao":"salvar_documento","arquivo":"nome.txt","pasta":"Área de Trabalho","conteudo":"texto completo do documento"}
         {"acao":"hyperframes","arquivo":"video.mp4","formato":"mp4","fps":30,"arquivos":["/caminho/no/Drive/cena1.jpg","/caminho/no/Drive/narracao.wav"],"conteudo":"HTML completo da composição HyperFrames"}
+        {"acao":"flow_gerar","tipo":"video","proporcao":"9:16","conteudo":"prompt visual completo para o Google Flow"}
         {"acao":"narrar","arquivo":"narracao.wav","conteudo":"texto completo da narração, cena a cena"}
         NARRAÇÃO (voz local do Mac, grátis, sem chave): a ação "narrar" gera o áudio da narração em pt-BR e salva no Drive; só conclua com o caminho devolvido. Para o vídeo final, passe o .wav em "arquivos" da ação hyperframes e inclua na composição um elemento <audio class="clip" src="assets/narracao.wav" data-start="0" data-duration="DURAÇÃO">; o tempo de cada imagem (data-start/data-duration de cada clip) deve acompanhar os trechos da narração.
         {"acao":"transcrever","arquivo":"/caminho/narracao.wav"}
@@ -6386,6 +6390,28 @@ refresh()
                     }
                 }
                 conversation += "\n\nResultado da ação (passo \(step + 1)):\n\(outcomeForModel)\n\nContinue: próxima ação em JSON. Se a tarefa pede salvar documento, salve agora com a conclusão baseada nesses dados."
+            case "flow_gerar", "flow", "gerar_no_flow":
+                if noSave {
+                    conversation += "\n\nResultado da ação: RECUSADO pelo app. O Diretor pediu SEM SALVAR — não gere no Flow. Entregue o resultado na conclusão, em JSON."
+                    continue
+                }
+                thinkingBubble(agent, "Gerando no Flow…")
+                let flowOutcome = await performFlowGenerate(
+                    agent: agent, task: task,
+                    prompt: action.conteudo ?? action.texto ?? "",
+                    tipo: (action.tipo ?? "video").lowercased(),
+                    proporcao: action.proporcao ?? "9:16")
+                logTaskStep(agent: agent, task: task, String(flowOutcome.prefix(300)))
+                actionLog.append(cleanOutcomeSummary(flowOutcome, limit: 180))
+                savedFiles.append(contentsOf: existingFilePaths(in: flowOutcome)
+                    .filter { !savedFiles.contains($0) })
+                engine.logEvent(agent, flowOutcome)
+                if artifactDone(), let done = completedWithSavedFile() {
+                    logTaskStep(agent: agent, task: task,
+                                "Arquivo do Flow salvo no Drive; tarefa concluída sem ações extras.")
+                    return done
+                }
+                conversation += "\n\nResultado da ação:\n\(flowOutcome)\n\nContinue: próxima ação em JSON, ou conclua citando o caminho salvo. Não navegue na página do Flow por conta própria."
             case "hyperframes", "renderizar_video", "video_hyperframes":
                 if noSave {
                     logTaskStep(agent: agent, task: task,
@@ -8261,6 +8287,62 @@ refresh()
     }
 
     /// Ação de navegador do agente, com autorização e aba própria.
+
+    /// API Flow nossa: contrato fixo para o agente. O app executa
+    /// a sequência determinística na aba autorizada (preencher com
+    /// play confirmado, esperar com heartbeat, salvar o novo no
+    /// Drive) e devolve caminho ou erro declarado.
+    private func performFlowGenerate(agent: Agent, task: AgentTask,
+                                     prompt: String, tipo: String,
+                                     proporcao: String) async -> String {
+        let clean = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard clean.count >= 15 else {
+            return "ERRO: flow_gerar sem prompt visual completo em conteudo. Nada foi gerado."
+        }
+        logTaskStep(agent: agent, task: task,
+                    "API Flow: gerar \(tipo) \(proporcao) na aba autorizada.")
+        let selectors = [
+            "input[aria-label=\"Texto editável\"]",
+            "div[aria-label=\"O que você quer criar?\"]",
+            "div[aria-label=\"Texto editável\"]",
+            "textarea",
+        ]
+        var filled = ""
+        for selector in selectors {
+            let out = await performBrowserAction(
+                agent: agent, task: task,
+                action: TaskAction(acao: "navegador", operacao: "preencher",
+                                   texto: clean, seletor: selector,
+                                   aba: "flow"))
+            if out.contains("GERAÇÃO CONFIRMADA") { filled = out; break }
+            if out.contains("não está autorizada") || out.contains("negado")
+                || out.contains("só leitura") || out.contains("não permitido") {
+                return "ERRO API Flow: \(out)"
+            }
+            filled = out
+        }
+        guard filled.contains("GERAÇÃO CONFIRMADA") else {
+            return "ERRO API Flow: geração não confirmada na aba do Flow (\(tipo) \(proporcao)). Estado: \(String(filled.prefix(600)))"
+        }
+        // Espera declarada em ciclos, sem travar a fila em silêncio.
+        for cycle in 1...10 {
+            logTaskStep(agent: agent, task: task,
+                        "API Flow: geração em andamento, ciclo \(cycle) de espera…")
+            let waited = await performBrowserAction(
+                agent: agent, task: task,
+                action: TaskAction(acao: "navegador", operacao: "esperar",
+                                   texto: "60", aba: "flow"))
+            let paths = existingFilePaths(in: waited)
+            if !paths.isEmpty {
+                return "Flow gerou e salvou no Drive: \(paths[0]) (\(tipo) \(proporcao)). Arquivo: \(paths[0])"
+            }
+            if waited.contains("GERAÇÃO NÃO CONFIRMADA") {
+                return "ERRO API Flow: \(String(waited.prefix(600)))"
+            }
+        }
+        return "ERRO API Flow: geração confirmada mas nenhum arquivo novo foi detectado/salvo em ~10 min. Nada antigo foi usado como resultado; verifique a aba do Flow."
+    }
+
     private func performBrowserAction(agent: Agent, task: AgentTask,
                                       action: TaskAction) async -> String {
         guard agent.canUseBrowser else {

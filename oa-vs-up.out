@@ -1,0 +1,4 @@
+ health_rc=7
+open_rc=0
+UP 4 {"status":"starting","step":"api_routes","label":"Loading API routes…","version":"0.6.3"}
+DONE

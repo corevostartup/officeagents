@@ -7678,10 +7678,21 @@ refresh()
                 thinkingBubble(agent, "Navegando…")
                 logTaskStep(agent: agent, task: task,
                             "No navegador: \(action.operacao ?? "ler")\(action.url.map { " \($0)" } ?? "")")
-                let outcome = await performBrowserAction(agent: agent, task: task, action: action)
+                var outcome = await performBrowserAction(agent: agent, task: task, action: action)
+                // Download espontâneo (clique na página) conclui
+                // fora do outcome: anexa o caminho real salvo para
+                // a evidência e a conclusão citarem o arquivo.
+                if let last = lastFinishedBrowserDownload,
+                   last.agentName == agent.name,
+                   Date().timeIntervalSince(last.at) < 900,
+                   !outcome.contains(last.path),
+                   FileManager.default.fileExists(atPath: last.path) {
+                    outcome += "\nDownload salvo no Drive dos agentes: \(last.path)\n[geração confirmada: arquivo novo baixado após o play]"
+                }
                 savedFiles.append(contentsOf: existingFilePaths(in: outcome)
                     .filter { !savedFiles.contains($0) })
-                if outcome.contains("[geração confirmada") {
+                if outcome.contains("[geração confirmada")
+                    || outcome.contains("Download salvo") {
                     verifiedSavedFiles.append(
                         contentsOf: existingFilePaths(in: outcome)
                             .filter { !verifiedSavedFiles.contains($0) })
@@ -8504,9 +8515,14 @@ refresh()
               generateDisabled = true;
             }
           }
+          const creditApproval =
+            /(créditos|creditos|credits)/i.test(bodyText) &&
+            /(aprovar|approve|confirmar|confirm|continuar|continue|gerar|generate|criar|create)/i.test(bodyText) &&
+            [...document.querySelectorAll('[role=dialog], [role=alertdialog], dialog')]
+              .some(el => visible(el));
           return JSON.stringify({busy, generatingText, newImages,
                                  fieldText: fieldText.slice(0, 400),
-                                 generateDisabled});
+                                 generateDisabled, creditApproval});
         })()
         """
         guard let raw = try? await webView.evaluateJavaScript(js) as? String,
@@ -8524,6 +8540,8 @@ refresh()
         webView: WKWebView, tab: BrowserTab, selector: String,
         baseline: Set<String>, before: [String: Any],
         prompt: String) async -> Bool {
+        let beforeCredit = before["creditApproval"] as? Bool ?? false
+        var creditClicked = false
         let beforeBusy = before["busy"] as? Int ?? 0
         let beforeText = before["generatingText"] as? Bool ?? false
         let beforeField = before["fieldText"] as? String ?? ""
@@ -8533,6 +8551,37 @@ refresh()
             let now = await browserGenerationProbe(
                 webView, selector: selector, baseline: baseline)
             if let fresh = now["newImages"] as? [String], !fresh.isEmpty {
+                return true
+            }
+            // Tela de aprovação de créditos do Flow após o play:
+            // é a geração pedindo confirmação, não falha. Clica
+            // aprovar/confirmar uma vez e confirma a geração.
+            if (now["creditApproval"] as? Bool ?? false), !beforeCredit {
+                if !creditClicked {
+                    creditClicked = true
+                    let clickJS = """
+                    (() => {
+                      const dlg = [...document.querySelectorAll(
+                        '[role=dialog], [role=alertdialog], dialog')]
+                        .find(el => { const r = el.getBoundingClientRect();
+                          return r.width > 0 && r.height > 0; });
+                      const root = dlg || document;
+                      const btn = [...root.querySelectorAll(
+                        'button, [role=button]')].find(el => {
+                          const label = ((el.getAttribute('aria-label') || '') +
+                            ' ' + (el.innerText || '')).trim().toLowerCase();
+                          return /(aprovar|approve|confirmar|confirm|continuar|continue|gerar|generate|criar|create)/.test(label) &&
+                            !/(cancelar|cancel|voltar|back)/.test(label) &&
+                            !el.disabled &&
+                            el.getAttribute('aria-disabled') !== 'true';
+                        });
+                      if (!btn) return false;
+                      btn.click();
+                      return true;
+                    })()
+                    """
+                    _ = try? await webView.evaluateJavaScript(clickJS)
+                }
                 return true
             }
             if (now["busy"] as? Int ?? 0) > beforeBusy { return true }
@@ -14949,7 +14998,16 @@ refresh()
         }
         let folder = driveAgentFolder(root: root, project: project,
                                       agentName: agentName)
-        let destination = uniqueDriveURL(in: folder, fileName: suggestedName)
+        // Nome pedido na tarefa (sequência 0001.mp4 etc.) vence o
+        // nome sugerido pelo site: o editor junta pela numeração.
+        var finalName = suggestedName
+        if let instruction = runningTask?.instruction,
+           let match = instruction.range(
+               of: #"[0-9]{4}\.(mp4|mov|webm|png|jpg|jpeg|webp)"#,
+               options: .regularExpression) {
+            finalName = String(instruction[match])
+        }
+        let destination = uniqueDriveURL(in: folder, fileName: finalName)
         // Registro ao concluir fica com o delegate, que chama
         // finishBrowserDownload com este destino.
         pendingBrowserDownloads[destination.path] =
@@ -14959,6 +15017,7 @@ refresh()
     }
 
     private var pendingBrowserDownloads: [String: (String, String, String)] = [:]
+    var lastFinishedBrowserDownload: (path: String, agentName: String, at: Date)?
     private var pendingBrowserDownloadTabs: [String: UUID] = [:]
 
     private func finishBrowserWaiter(tabID: UUID, result: String) {
@@ -14980,6 +15039,7 @@ refresh()
                    dedupeKey: "download-\(url.path)")
             return
         }
+        lastFinishedBrowserDownload = (url.path, info?.0 ?? "", Date())
         recordDriveFile(url, agentName: info?.0 ?? "",
                         taskTitle: info?.1 ?? "",
                         origin: info?.2 ?? "download do navegador")

@@ -1,0 +1,153 @@
+== /health
+{"status":"ok","device":"unknown","engine":"omnivoice-gguf","version":"0.6.3"}
+HTTP 200
+
+== /openapi.json
+{"openapi":"3.1.0","info":{"title":"VoiceStudio API","version":"0.6.3"},"paths":{"/health":{"get":{"summary":"Health","description":"Liveness: 503 with the startup step until ready, then the cached label.","operationId":"health_health_get","responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}}}}},"/system/sharing/auto-enable":{"get":{"summary":"Get Sharing Auto Enable","description":"Whether LAN sharing and/or Tailscale serve auto-enable on startup.","operationId":"get_sharing_auto_enable_system_sharing_auto_enable_get","responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}}}},"put":{"summary":"Set Sharing Auto Enable","description":"Persist startup auto-enable preferences for LAN sharing and Tailscale serve.","operationId":"set_sharing_auto_enable_system_sharing_auto_enable_put","requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/_SharingAutoEnableBody"}}},"required":true},"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}}}},"/system/sharing/mcp":{"get":{"summary":"Get Sharing Mcp","description":"Report effective choices, including pre-existing Tailscale opt-ins.","operationId":"get_sharing_mcp_system_sharing_mcp_get","responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{"additionalProperties":{"type":"boolean"},"type":"object","title":"Response Get Sharing Mcp System Sharing Mcp Get"}}}}}},"put":{"summary":"Set Sharing Mcp","description":"Change MCP availability without restarting either web share.","operationId":"set_sharing_mcp_system_sharing_mcp_put","requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/SharingMcpBody"}}},"required":true},"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{"additionalProperties":{"type":"boolean"},"type":"object","title":"Response Set Sharing Mcp System Sharing Mcp Put"}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}}}},"/model/status":{"get":{"summary":"Model Status","description":"Report model loading state for frontend warm-up indicators.","operationId":"model_status_model_status_get","responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{"$ref":"#/components/schemas/ModelStatusResponse"}}}}}}},"/model/loaded":{"get":{"summary":"Loaded Models","description":"List all currently loaded models for the flush dropdown (MM2-04).\nThin delegation to the model_lifecycle facade — shape unchanged:\n``{models, count}``.","operationId":"loaded_models_model_loaded_get","responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}}}}},"/model/unload/{model_id}":{"post":{"summary":"Unload Model","description":"Unload a specific model by id (MM2-04). Delegates to model_lifecycle;\nan unknown id maps to HTTP 400. Supports every id returned by\n``GET /model/loaded`` plus the aggregate ``sidecars`` id.","operationId":"unload_model_model_unload__model_id__post","parameters":[{"name":"model_id","in":"path","required":true,"schema":{"type":"string","title":"Model Id"}}],"responses":{"200":{"description":"Successful Response","content":{"application/json":{"schema":{}}}},"422":{"description":"Validation Error","content":{"application/json":{"schema":{"$ref":"#/components/schemas/HTTPValidationError"}}}}}}},"/system/info":{"get":{"summary":"System Info","description":"Settings page system info — model, tokens, data dir, timeout.\n\nThis endpoint MUST never throw — it's called on every Settings page load\nand a 500 here blocks the entire UI from rendering system details.","operationId":"system_info_system_info_g
+== /docs
+
+<!doctype html>
+<html>
+    <head>
+        <title>VoiceStudio API</title>
+        <meta charset="utf-8"/>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <link rel="shortcut icon" href="https://fastapi.tiangolo.com/img/favicon.png">
+        <style>
+            body {
+                margin: 0;
+                padding: 0;
+            }
+
+            
+/* basic theme */
+.light-mode {
+  --scalar-color-1: #1b1b1b;
+  --scalar-color-2: #757575;
+  --scalar-color-3: #8e8e8e;
+  --scalar-color-accent: #009485;
+
+  --scalar-background-1: #fff;
+  --scalar-background-2: #fcfcfc;
+  --scalar-background-3: #f8f8f8;
+  --scalar-background-accent: #ecf8f6;
+
+  --scalar-border-color: rgba(0, 0, 0, 0.1);
+}
+.dark-mode {
+  --scalar-color-1: rgba(255, 255, 255, 0.9);
+  --scalar-color-2: rgba(255, 255, 255, 0.62);
+  --scalar-color-3: rgba(255, 255, 255, 0.44);
+  --scalar-color-accent: #00ccb8;
+
+  --scalar-background-1: #1f2129;
+  --scalar-background-2: #282a35;
+  --scalar-background-3: #30323d;
+  --scalar-background-accent: #223136;
+
+  --scalar-border-color: rgba(255, 255, 255, 0.1);
+}
+/* Document Sidebar */
+.light-mode .t-doc__sidebar {
+  --scalar-sidebar-background-1: var(--scalar-background-1);
+  --scalar-sidebar-item-hover-color: currentColor;
+  --scalar-sidebar-item-hover-background: var(--scalar-background-2);
+  --scalar-sidebar-item-active-background: var(--scalar-background-accent);
+  --scalar-sidebar-border-color: var(--scalar-border-color);
+  --scalar-sidebar-color-1: var(--scalar-color-1);
+  --scalar-sidebar-color-2: var(--scalar-color-2);
+  --scalar-sidebar-color-active: var(--scalar-color-accent);
+  --scalar-sidebar-search-background: transparent;
+  --scalar-sidebar-search-border-color: var(--scalar-border-color);
+  --scalar-sidebar-search--color: var(--scalar-color-3);
+}
+
+.dark-mode .sidebar {
+  --scalar-sidebar-background-1: var(--scalar-background-1);
+  --scalar-sidebar-item-hover-color: currentColor;
+  --scalar-sidebar-item-hover-background: var(--scalar-background-2);
+  --scalar-sidebar-item-active-background: var(--scalar-background-accent);
+  --scalar-sidebar-border-color: var(--scalar-border-color);
+  --scalar-sidebar-color-1: var(--scalar-color-1);
+  --scalar-sidebar-color-2: var(--scalar-color-2);
+  --scalar-sidebar-color-active: var(--scalar-color-accent);
+  --scalar-sidebar-search-background: transparent;
+  --scalar-sidebar-search-border-color: var(--scalar-border-color);
+  --scalar-sidebar-search--color: var(--scalar-color-3);
+}
+
+/* advanced */
+.light-mode {
+  --scalar-button-1: rgb(49 53 56);
+  --scalar-button-1-color: #fff;
+  --scalar-button-1-hover: rgb(28 31 33);
+
+  --scalar-color-green: #009485;
+  --scalar-color-red: #d52b2a;
+  --scalar-color-yellow: #ffaa01;
+  --scalar-color-blue: #0a52af;
+  --scalar-color-orange: #953800;
+  --scalar-color-purple: #8251df;
+
+  --scalar-scrollbar-color: rgba(0, 0, 0, 0.18);
+  --scalar-scrollbar-color-active: rgba(0, 0, 0, 0.36);
+}
+.dark-mode {
+  --scalar-button-1: #f6f6f6;
+  --scalar-button-1-color: #000;
+  --scalar-button-1-hover: #e7e7e7;
+
+  --scalar-color-green: #00ccb8;
+  --scalar-color-red: #e5695b;
+  --scalar-color-yellow: #ffaa01;
+  --scalar-color-blue: #78bffd;
+  --scalar-color-orange: #ffa656;
+  --scalar-color-purple: #d2a8ff;
+
+  --scalar-scrollbar-color: rgba(255, 255, 255, 0.24);
+  --scalar-scrollbar-color-active: rgba(255, 255, 255, 0.48);
+}
+:root {
+  --scalar-radius: 3px;
+  --scalar-radius-lg: 6px;
+  --scalar-radius-xl: 8px;
+}
+.scalar-card:nth-of-type(3) {
+  display: none;
+}
+        </style>
+    </head>
+    <body>
+        <div id="app"></div>
+
+        <!-- Load the Script -->
+        <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference"></script>
+
+        <!-- Initialize the Scalar API Reference -->
+        <script>
+            Scalar.createApiReference("#app", {"url": "/openapi.json", "_integration": "fastapi"})
+        </script>
+    </body>
+    </html>
+    
+HTTP 200
+
+== /v1/models
+{"object":"list","data":[{"id":"tts-1","object":"model","created":0,"owned_by":"voicestudio","voicestudio":{"kind":"tts","alias_for_active_engine":true}},{"id":"tts-1-hd","object":"model","created":0,"owned_by":"voicestudio","voicestudio":{"kind":"tts","alias_for_active_engine":true}},{"id":"gpt-4o-mini-tts","object":"model","created":0,"owned_by":"voicestudio","voicestudio":{"kind":"tts","alias_for_active_engine":true}},{"id":"whisper-1","object":"model","created":0,"owned_by":"voicestudio","voicestudio":{"kind":"stt","alias_for_active_engine":true}},{"id":"gpt-4o-transcribe","object":"model","created":0,"owned_by":"voicestudio","voicestudio":{"kind":"stt","alias_for_active_engine":true}},{"id":"gpt-4o-mini-transcribe","object":"model","created":0,"owned_by":"voicestudio","voicestudio":{"kind":"stt","alias_for_active_engine":true}},{"id":"omnivoice","object":"model","created":0,"owned_by":"voicestudio","voicestudio":{"kind":"tts","alias_for_active_engine":false}},{"id":"caramel-2","object":"model","created":0,"owned_by":"voicestudio","voicestudio":{"kind":"tts","alias_for_active_engine":false}},{"id":"kittentts","object":"model","created":0,"owned_by":"voicestudio","voicestudio":{"kind":"tts","alias_for_active_engine":false}},{"id":"mlx-audio","object":"model","created":0,"owned_by":"voicestudio","voicestudio":{"kind":"tts","alias_for_active_engine":false}},{"id":"omnivoice-gguf","object":"model","created":0,"owned_by":"voicestudio","voicestudio":{"kind":"tts","alias_for_active_engine":false}},{"id":"omnivoice-mlx","object":"model","created":0,"owned_by":"voicestudio","voicestudio":{"kind":"tts","alias_for_active_engine":false}},{"id":"mlx-whisper","object":"model","created":0,"owned_by":"voicestudio","voicestudio":{"kind":"stt","alias_for_active_engine":false}},{"id":"capture-asr","object":"model","created":0,"owned_by":"voicestudio","voicestudio":{"kind":"stt","alias_for_active_engine":false}},{"id":"sherpa-onnx-asr","object":"model","created":0,"owned_by":"voicestudio","voicestudio":{"kind":"stt","alias_for_active_engine":false}},{"id":"parakeet","object":"model","created":0,"owned_by":"voicestudio","voicestudio":{"kind":"stt","alias_for_active_engine":false}},{"id":"asr-parakeet-v3","object":"model","created":0,"owned_by":"voicestudio","voicestudio":{"kind":"stt","alias_for_active_engine":false}}]}
+HTTP 200
+
+== /models
+{"target":"local","models":[{"repo_id":"k2-fsa/OmniVoice","label":"VoiceStudio TTS (k2-fsa/OmniVoice, 600+ languages, zero-shot)","role":"TTS","engines":["omnivoice","omnivoice-subprocess"],"size_gb":2.4,"required":true,"known_files":["config.json","tokenizer.json","model.safetensors","audio_tokenizer/config.json","audio_tokenizer/model.safetensors","audio_tokenizer/preprocessor_config.json"],"curated_on":["all"],"hf_repo":"k2-fsa/OmniVoice","installed":true,"incomplete":false,"size_on_disk_bytes":3267470260,"nb_files":13,"supported":true,"curated":true,"memory_estimate":{"ram_gb":8,"vram_gb":null},"license_info":{"registry_version":"2026-10-09.draft1","registry_digest":"9022e047317f7cf529e343e884b8bbd23388917bc11fe7a029d3ff4ede4663df","license":"CC-BY-NC (version unspecified); Higgs Audio 2; Meta Llama 3","credit":"OmniVoice — Han Zhu and coauthors; tokenizer by Boson AI / Meta","notes":"The pinned card distinguishes Apache-2.0 code from non-commercial weights. The audio tokenizer has separate Boson and Meta terms; see docs/model-credits.md.","source_url":"https://huggingface.co/k2-fsa/OmniVoice","evidence_url":"https://huggingface.co/k2-fsa/OmniVoice/blob/c5fdb5ccb189668d56333f77ba2629f4cd7535f4/README.md","evidence_revision":"c5fdb5ccb189668d56333f77ba2629f4cd7535f4","runtime_revision":"c5fdb5ccb189668d56333f77ba2629f4cd7535f4","review_status":"noncommercial","commercial_inference":"restricted","commercial_outputs":"unknown","component_closure":"incomplete","readiness":"not_verified","blockers":["component_closure_incomplete","artifact_manifest_unverified","terms_unverified","upstream_access_unverified"],"enforcement":"disclosure_only","license_category":"noncommercial","variants":[],"evidence_checked_at":"2026-10-03","evidence_sha256":null,"redistribution":"unknown","voice_rights":"unknown"},"license_acceptance":{"repo_id":"k2-fsa/OmniVoice","license":"CC-BY-NC (version unspecified); Higgs Audio 2; Meta Llama 3","category":"noncommercial","required":true,"accepted":true,"state":"accepted","fingerprint":"v2:d938ea928581624d5732507057d8530320f638ac61426165cbd5abe67be5c9bc","last_action":{"action":"accepted","app_version":"0.6.3","at":"2026-12-31T14:57:33+00:00","fingerprint":"v2:d938ea928581624d5732507057d8530320f638ac61426165cbd5abe67be5c9bc"},"accepted_at":"2026-12-31T14:57:33+00:00","changed_fields":[]},"license_dependencies":[],"license_dependencies_complete":true},{"repo_id":"audio-cpp/audio.cpp-gguf","label":"audio.cpp native bundle (Breeze-TTS-2 + Sortformer diarisation)","role":"TTS","engines":["audiocpp"],"families":["tts","diarisation"],"size_gb":4.98,"required_files":["Breeze-TTS-2-GGUF/breeze-tts-2-q8_0.gguf","Sortformer-Diar-4spk-v1-GGUF/sortformer-diar-4spk-v1-q8_0.gguf"],"allow_patterns":["Breeze-TTS-2-GGUF/breeze-tts-2-q8_0.gguf","Sortformer-Diar-4spk-v1-GGUF/sortformer-diar-4spk-v1-q8_0.gguf"],"note":"Optional audio.cpp bundle for native voice cloning and up-to-four-speaker diarisation. Research/non-commercial weights and self-hosted outputs; install only after reviewing the licenses.","hf_repo":"audio-cpp/audio.cpp-gguf","installed":false,"incomplete":false,"size_on_disk_bytes":0,"nb_files":0,"supported":true,"curated":false,"memory_estimate":null,"license_info":{"registry_version":"2026-10-09.draft1","registry_digest":"9022e047317f7cf529e343e884b8bbd23388917bc11fe7a029d3ff4ede4663df","license":"other","credit":"audio-cpp/audio.cpp-gguf","notes":"Licence identifier is upstream model-card metadata, not verified permission for this distribution. Component terms and attribution text require review.","source_url":"https://huggingface.co/audio-cpp/audio.cpp-gguf","evidence_url":"https://huggingface.co/audio-cpp/audio.cpp-gguf/blob/351dbab8d8534675ee29440bb402e348b09e55e2/README.md","evidence_revision":"351dbab8d8534675ee29440bb402e348b09e55e2","runtime_revision":"dc6fecccc2b0c6bdda0a8b2f38fa61394fee0b9c","review_status":"unreviewed","commercial_inference":"unknown","commercial_outputs":"unknown","component_clo
+== /api/models
+{"detail":"Not Found"}
+HTTP 404
+
+== /api/catalogue
+{"detail":"Not Found"}
+HTTP 404
+
+== /api/model-catalogue
+{"detail":"Not Found"}
+HTTP 404
+
+DONE

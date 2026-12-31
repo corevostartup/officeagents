@@ -1,0 +1,86 @@
+{
+ "post": {
+  "summary": "Accept Model Licence",
+  "description": "Record that the user confirmed they hold the rights these exact terms require.",
+  "operationId": "accept_model_licence_models_licenses_accept_post",
+  "requestBody": {
+   "content": {
+    "application/json": {
+     "schema": {
+      "$ref": "#/components/schemas/AcceptRequest"
+     }
+    }
+   },
+   "required": true
+  },
+  "responses": {
+   "200": {
+    "description": "Successful Response",
+    "content": {
+     "application/json": {
+      "schema": {
+       "additionalProperties": true,
+       "type": "object",
+       "title": "Response Accept Model Licence Models Licenses Accept Post"
+      }
+     }
+    }
+   },
+   "422": {
+    "description": "Validation Error",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/HTTPValidationError"
+      }
+     }
+    }
+   }
+  }
+ }
+}
+{
+ "get": {
+  "summary": "Get Model Licence Details",
+  "description": "Licence disclosure, acceptance state and acceptance history for one model.",
+  "operationId": "get_model_licence_details_models_licenses_details__repo_id__get",
+  "parameters": [
+   {
+    "name": "repo_id",
+    "in": "path",
+    "required": true,
+    "schema": {
+     "type": "string",
+     "title": "Repo Id"
+    }
+   }
+  ],
+  "responses": {
+   "200": {
+    "description": "Successful Response",
+    "content": {
+     "application/json": {
+      "schema": {
+       "type": "object",
+       "additionalProperties": true,
+       "title": "Response Get Model Licence Details Models Licenses Details  Repo Id  Get"
+      }
+     }
+    }
+   },
+   "422": {
+    "description": "Validation Error",
+    "content": {
+     "application/json": {
+      "schema": {
+       "$ref": "#/components/schemas/HTTPValidationError"
+      }
+     }
+    }
+   }
+  }
+ }
+}
+{"repo_id":"Serveurperso/OmniVoice-GGUF","info":{"registry_version":"2026-10-09.draft1","registry_digest":"9022e047317f7cf529e343e884b8bbd23388917bc11fe7a029d3ff4ede4663df","license":"CC-BY-NC-4.0; Higgs Audio 2; Meta Llama 3","credit":"OmniVoice — Han Zhu and coauthors; GGUF conversion by Serveurperso; tokenizer by Boson AI / Meta","notes":"Conversion card names CC-BY-NC-4.0; its codec description does not override the actual tokenizer terms. See docs/model-credits.md.","source_url":"https://huggingface.co/Serveurperso/OmniVoice-GGUF","evidence_url":"https://huggingface.co/Serveurperso/OmniVoice-GGUF/blob/017094167b5c9ed565a5076ac9b3b93c5ecf5c73/README.md","evidence_revision":"017094167b5c9ed565a5076ac9b3b93c5ecf5c73","runtime_revision":null,"review_status":"noncommercial","commercial_inference":"restricted","commercial_outputs":"unknown","component_closure":"incomplete","readiness":"not_verified","blockers":["runtime_revision_unverified","component_closure_incomplete","artifact_manifest_unverified","terms_unverified","upstream_access_unverified"],"enforcement":"disclosure_only","license_category":"noncommercial","variants":[],"evidence_checked_at":"2026-10-03","evidence_sha256":null,"redistribution":"unknown","voice_rights":"unknown"},"acceptance":{"repo_id":"Serveurperso/OmniVoice-GGUF","license":"CC-BY-NC-4.0; Higgs Audio 2; Meta Llama 3","category":"noncommercial","required":true,"accepted":false,"state":"not_accepted","fingerprint":"v2:c61e2d14574712db2441bc5e7e01eb5cec871473fcf95a8e8ca07799fa0d8f42","last_action":null,"accepted_at":null,"changed_fields":[]},"history":[]}
+{"repo_id":"Serveurperso/OmniVoice-GGUF","license":"CC-BY-NC-4.0; Higgs Audio 2; Meta Llama 3","category":"noncommercial","required":true,"accepted":false,"state":"not_accepted","fingerprint":"v2:c61e2d14574712db2441bc5e7e01eb5cec871473fcf95a8e8ca07799fa0d8f42","last_action":null,"accepted_at":null,"changed_fields":[]}
+DONE

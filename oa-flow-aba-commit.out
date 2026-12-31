@@ -1,0 +1,9 @@
+FLOWABA_START Thu Dec 31 14:04:56 -03 2026
+1
+1
+[main c2905e1] Flow: padrao aba do navegador autorizada, API so explicita
+ 1 file changed, 62 insertions(+), 27 deletions(-)
+To https://github.com/corevostartup/officeagents.git
+   fb7c386..c2905e1  main -> main
+FLOWABA_HEAD c2905e1
+FLOWABA_DONE

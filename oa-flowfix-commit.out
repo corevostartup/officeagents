@@ -1,0 +1,9 @@
+FLOWFIX_START Thu Dec 31 13:45:44 -03 2026
+6
+4
+[main fb7c386] Flow: rota API decidida pelo app, no Flow nao e navegador
+ 1 file changed, 165 insertions(+), 21 deletions(-)
+To https://github.com/corevostartup/officeagents.git
+   a287fc3..fb7c386  main -> main
+FLOWFIX_HEAD fb7c386
+FLOWFIX_DONE

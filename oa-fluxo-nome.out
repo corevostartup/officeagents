@@ -1,0 +1,40 @@
+== status ==
+ M OfficeAgents/Engine/OfficeStore.swift
+ M OfficeAgents/Models/Agent.swift
+ M OfficeAgents/Views/OfficeView.swift
+ M oa-cerebro-build.out
+?? oa-acumulado-commit.out
+?? oa-acumulado-commit.sh
+?? oa-audio-compile.out
+?? oa-audio-compile.sh
+?? oa-cerebro-obsidian-build.out
+?? oa-cerebro-obsidian-build.sh
+?? oa-compile-acumulado.out
+?? oa-compile-acumulado.sh
+?? oa-fluxo-nome.out
+?? oa-fluxo-nome.sh
+?? oa-obsidian-editor-build.out
+?? oa-obsidian-editor-build.sh
+?? oa-restart-test.out
+?? oa-restart-test.sh
+?? oa-vs-accept.out
+?? oa-vs-accept.sh
+?? oa-vs-lic2.out
+?? oa-vs-lic2.sh
+?? oa-vs-lic3.out
+?? oa-vs-lic3.sh
+?? oa-vs-lic4.out
+?? oa-vs-lic4.sh
+?? oa-vs-licence.out
+?? oa-vs-licence.sh
+?? oa-vs-up.out
+?? oa-vs-up.sh
+[main a287fc3] Nome do fluxo opcional, automatico pelas etapas quando em branco
+ 3 files changed, 107 insertions(+), 13 deletions(-)
+To https://github.com/corevostartup/officeagents.git
+   a0f823a..a287fc3  main -> main
+PUSH_OK
+a287fc3 Nome do fluxo opcional, automatico pelas etapas quando em branco
+OfficeAgents/Models/Agent.swift:2
+OfficeAgents/Views/OfficeView.swift:1
+DONE_SEM_COMPILAR

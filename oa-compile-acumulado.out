@@ -1,0 +1,22 @@
+START Thu Dec 31 12:53:11 -03 2026
+HEAD_BEFORE e6d450d
+ M oa-cerebro-build.out
+?? oa-acumulado-commit.out
+?? oa-acumulado-commit.sh
+?? oa-compile-acumulado.out
+?? oa-compile-acumulado.sh
+?? oa-obsidian-editor-build.out
+?? oa-obsidian-editor-build.sh
+OA_BUILD_EXIT=0
+
+XCODEBUILD_RC=0
+OLD_TO_TRASH /Users/cassio/.Trash/OfficeAgents-20261231125538.app
+PRODUCT_BINARY
+48578080 2026-12-31 12:55:38 /Users/cassio/Documents/Xcode Projects/OfficeAgents/build/Release/OfficeAgents.app/Contents/MacOS/OfficeAgents
+DESKTOP_BINARY
+48578080 2026-12-31 12:55:39 /Users/cassio/Desktop/OfficeAgents.app/Contents/MacOS/OfficeAgents
+DONE 2026-12-31 12:55:39
+-rwxr-xr-x@ 1 cassio  staff  48578080 Dec 31 12:55 /Users/cassio/Desktop/OfficeAgents.app/Contents/MacOS/OfficeAgents
+Everything up-to-date
+PUSH_OK e6d450d
+DONE Thu Dec 31 12:55:40 -03 2026

@@ -1,0 +1,29 @@
+{
+ "properties": {
+  "repo_id": {
+   "type": "string",
+   "maxLength": 200,
+   "minLength": 3,
+   "pattern": "^[A-Za-z0-9][\\w.-]*/[\\w.-]+(?::[\\w.-]+)?$",
+   "title": "Repo Id"
+  },
+  "fingerprint": {
+   "type": "string",
+   "pattern": "^v2:[a-f0-9]{64}$",
+   "title": "Fingerprint"
+  },
+  "accepted": {
+   "type": "boolean",
+   "title": "Accepted"
+  }
+ },
+ "additionalProperties": false,
+ "type": "object",
+ "required": [
+  "repo_id",
+  "fingerprint",
+  "accepted"
+ ],
+ "title": "AcceptRequest"
+}
+DONE

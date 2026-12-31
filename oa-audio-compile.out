@@ -1,0 +1,44 @@
+START 2026-12-31 13:09:32
+HEAD_BEFORE e6d450d Acumulado sem compilar: editor Obsidian limpo e GGUF vinculo/cartao por token
+STATUS_BEFORE
+ M OfficeAgents/Engine/OfficeStore.swift
+ M OfficeAgents/Models/Agent.swift
+ M OfficeAgents/Views/OfficeView.swift
+BUILD_RC=0
+BUILD_LOG_TAIL
+
+RegisterWithLaunchServices /Users/cassio/Documents/Xcode\ Projects/OfficeAgents/build/Release/OfficeAgents.app (in target 'OfficeAgents' from project 'OfficeAgents')
+    cd /Users/cassio/Documents/Xcode\ Projects/OfficeAgents
+    builtin-lsregisterurl --record-path /Users/cassio/Documents/Xcode\ Projects/OfficeAgents/build/XCBuildData/registered-launchservices.txt -- /System/Library/Frameworks/CoreServices.framework/Versions/Current/Frameworks/LaunchServices.framework/Versions/Current/Support/lsregister -f -R -trusted /Users/cassio/Documents/Xcode\ Projects/OfficeAgents/build/Release/OfficeAgents.app
+
+PruneExplicitPrecompiledModules /Users/cassio/Library/Developer/Xcode/DerivedData/SDKExplicitPrecompiledModules
+
+PruneExplicitPrecompiledModules /Users/cassio/Documents/Xcode Projects/OfficeAgents/build/ExplicitPrecompiledModules
+
+PruneExplicitPrecompiledModules /Users/cassio/Documents/Xcode Projects/OfficeAgents/build/SwiftExplicitPrecompiledModules
+
+** BUILD SUCCEEDED **
+
+XCODEBUILD_RC=0
+OLD_TO_TRASH /Users/cassio/.Trash/OfficeAgents-20261231131148.app
+PRODUCT_BINARY
+48754192 2026-12-31 13:11:47 /Users/cassio/Documents/Xcode Projects/OfficeAgents/build/Release/OfficeAgents.app/Contents/MacOS/OfficeAgents
+DESKTOP_BINARY
+48754192 2026-12-31 13:11:48 /Users/cassio/Desktop/OfficeAgents.app/Contents/MacOS/OfficeAgents
+DONE 2026-12-31 13:11:48
+DESKTOP_BINARY_STAT
+48754192 2026-12-31 13:11:48 /Users/cassio/Desktop/OfficeAgents.app/Contents/MacOS/OfficeAgents
+STAGED_STAT
+ OfficeAgents/Engine/OfficeStore.swift | 432 ++++++++++++++++++++++++----------
+ OfficeAgents/Models/Agent.swift       |  97 +++++++-
+ OfficeAgents/Views/OfficeView.swift   |  49 +++-
+ 3 files changed, 434 insertions(+), 144 deletions(-)
+[main 5f36772] Áudio: cada motor de narração na sua API, ativa é a principal, pedido pelo nome usa a específica sem fallback
+ 3 files changed, 434 insertions(+), 144 deletions(-)
+COMMIT_RC=0
+To https://github.com/corevostartup/officeagents.git
+   e6d450d..5f36772  main -> main
+PUSH_RC=0
+HEAD_AFTER 5f36772db2293b122ba0bed56ba0145f0291e0c2 5f36772 Áudio: cada motor de narração na sua API, ativa é a principal, pedido pelo nome usa a específica sem fallback
+STATUS_AFTER
+DONE 2026-12-31 13:11:51

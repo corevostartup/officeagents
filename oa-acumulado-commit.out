@@ -1,0 +1,17 @@
+START Thu Dec 31 12:51:37 -03 2026 SEM BUILD por ordem do Diretor
+9
+4
+1
+M  OfficeAgents/Engine/OfficeStore.swift
+M  OfficeAgents/Views/OfficeView.swift
+ M oa-cerebro-build.out
+?? oa-acumulado-commit.out
+?? oa-acumulado-commit.sh
+?? oa-obsidian-editor-build.out
+?? oa-obsidian-editor-build.sh
+[main e6d450d] Acumulado sem compilar: editor Obsidian limpo e GGUF vinculo/cartao por token
+ 2 files changed, 141 insertions(+), 38 deletions(-)
+To https://github.com/corevostartup/officeagents.git
+   2b7eab3..e6d450d  main -> main
+PUSH_OK e6d450d
+DONE Thu Dec 31 12:51:39 -03 2026

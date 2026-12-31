@@ -1,0 +1,37 @@
+START 2026-12-31 13:24:29
+HEAD_BEFORE 5f36772 Áudio: cada motor de narração na sua API, ativa é a principal, pedido pelo nome usa a específica sem fallback
+ M OfficeAgents/Engine/OfficeStore.swift
+ M OfficeAgents/Views/OfficeView.swift
+OA_BUILD_EXIT=0
+
+RegisterWithLaunchServices /Users/cassio/Documents/Xcode\ Projects/OfficeAgents/build/Release/OfficeAgents.app (in target 'OfficeAgents' from project 'OfficeAgents')
+    cd /Users/cassio/Documents/Xcode\ Projects/OfficeAgents
+    builtin-lsregisterurl --record-path /Users/cassio/Documents/Xcode\ Projects/OfficeAgents/build/XCBuildData/registered-launchservices.txt -- /System/Library/Frameworks/CoreServices.framework/Versions/Current/Frameworks/LaunchServices.framework/Versions/Current/Support/lsregister -f -R -trusted /Users/cassio/Documents/Xcode\ Projects/OfficeAgents/build/Release/OfficeAgents.app
+
+PruneExplicitPrecompiledModules /Users/cassio/Documents/Xcode Projects/OfficeAgents/build/ExplicitPrecompiledModules
+
+PruneExplicitPrecompiledModules /Users/cassio/Library/Developer/Xcode/DerivedData/SDKExplicitPrecompiledModules
+
+PruneExplicitPrecompiledModules /Users/cassio/Documents/Xcode Projects/OfficeAgents/build/SwiftExplicitPrecompiledModules
+
+** BUILD SUCCEEDED **
+
+XCODEBUILD_RC=0
+OLD_TO_TRASH /Users/cassio/.Trash/OfficeAgents-20261231132616.app
+PRODUCT_BINARY
+48773664 2026-12-31 13:26:16 /Users/cassio/Documents/Xcode Projects/OfficeAgents/build/Release/OfficeAgents.app/Contents/MacOS/OfficeAgents
+DESKTOP_BINARY
+48773664 2026-12-31 13:26:16 /Users/cassio/Desktop/OfficeAgents.app/Contents/MacOS/OfficeAgents
+DONE 2026-12-31 13:26:16
+DESKTOP_BINARY 48773664 2026-12-31 13:26:16 /Users/cassio/Desktop/OfficeAgents.app/Contents/MacOS/OfficeAgents
+ OfficeAgents/Engine/OfficeStore.swift | 77 ++++++++++++++++++++++++++++++-----
+ OfficeAgents/Views/OfficeView.swift   | 18 +++++---
+ 2 files changed, 79 insertions(+), 16 deletions(-)
+[main a0f823a] Cerebro abre Obsidian real direto no grafo, grafo interno so reserva declarada
+ 2 files changed, 79 insertions(+), 16 deletions(-)
+COMMIT_RC=0
+To https://github.com/corevostartup/officeagents.git
+   5f36772..a0f823a  main -> main
+PUSH_RC=0
+HEAD_AFTER a0f823a0aecf6e5d9f1eb72e095c2f0b7a6621c6 a0f823a Cerebro abre Obsidian real direto no grafo, grafo interno so reserva declarada
+DONE 2026-12-31 13:26:19

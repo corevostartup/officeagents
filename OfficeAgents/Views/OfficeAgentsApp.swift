@@ -68,44 +68,6 @@ struct OfficeAgentsApp: App {
         .defaultSize(width: 1160, height: 790)
         .windowStyle(.hiddenTitleBar)
 
-        // Ícone da xicrinha sempre visível na barra superior:
-        // mostra o estado do escritório e abre o app.
-        MenuBarExtra(isInserted: .constant(true)) {
-            OfficeMenuBarContent(store: session.store)
-        } label: {
-            Image(systemName: session.store.isRunning
-                  ? "cup.and.saucer.fill"
-                  : "cup.and.saucer")
-            .help("OfficeAgents — \(session.store.menuBarStatusText)")
-        }
-        .menuBarExtraStyle(.menu)
     }
 }
 
-private struct OfficeMenuBarContent: View {
-    @ObservedObject var store: OfficeStore
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        Text(store.menuBarStatusText)
-        Text(store.menuBarDetailText)
-        Divider()
-        Button("Abrir OfficeAgents") {
-            openWindow(id: "office-main")
-            NSApplication.shared.activate()
-            for window in NSApplication.shared.windows
-            where !(window is NSPanel) {
-                window.deminiaturize(nil)
-                window.makeKeyAndOrderFront(nil)
-            }
-        }
-        Button(store.isRunning ? "Pausar escritório" : "Retomar escritório") {
-            store.isRunning.toggle()
-        }
-        Divider()
-        Button("Sair do OfficeAgents") {
-            NSApplication.shared.terminate(nil)
-        }
-        .keyboardShortcut("q")
-    }
-}

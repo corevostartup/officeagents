@@ -1399,6 +1399,75 @@ struct ExternalAPIConfig: Identifiable, Codable, Equatable {
     var queryParam: String = "api_key"
     var isEnabled: Bool = true
 
+    /// Motor de narração desta API, se ela for uma API de áudio
+    /// de narração. Cada motor vive na sua API/vínculo próprios
+    /// e vários coexistem vinculados ao mesmo agente; entre as
+    /// APIs de narração, só UMA fica ativa (isEnabled) — a ativa
+    /// é a principal, usada quando o pedido não nomeia motor.
+    /// Pedido pelo nome usa aquela API específica, ativa ou não,
+    /// sem trocar a principal. Sem fallback silencioso.
+    enum NarrationEngine: String {
+        case kokoro, voxCPM2, voiceStudio, voiceStudioGGUF, macVoice
+        var label: String {
+            switch self {
+            case .kokoro: return "Kokoro"
+            case .voxCPM2: return "VoxCPM2"
+            case .voiceStudio: return "VoiceStudio"
+            case .voiceStudioGGUF: return "VoiceStudio GGUF"
+            case .macVoice: return "Voz do Mac"
+            }
+        }
+    }
+
+    var narrationEngine: NarrationEngine? {
+        let name = name.lowercased()
+        let url = baseURL.lowercased()
+        if name.contains("gguf") { return .voiceStudioGGUF }
+        if name.contains("voicestudio") || name.contains("voice studio")
+            || url.contains(":3900") { return .voiceStudio }
+        if name.contains("kokoro") || url.contains(":8810") { return .kokoro }
+        if name.contains("vox") || url.contains(":8809") { return .voxCPM2 }
+        if url.contains("macos://") || name.contains("voz do mac") {
+            return .macVoice
+        }
+        return nil
+    }
+
+    var isNarrationAPI: Bool { narrationEngine != nil }
+
+    /// Motor nomeado num texto (tarefa/voz/API pedida), pelo
+    /// primeiro nome que aparece. nil = pedido sem motor: vale
+    /// a API de áudio ativa (principal).
+    static func narrationEngineMentioned(in text: String)
+        -> NarrationEngine? {
+        let normalized = " " + text.folding(
+            options: [.diacriticInsensitive, .caseInsensitive],
+            locale: Locale(identifier: "pt_BR")).lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }.joined(separator: " ") + " "
+        let mentions: [(NarrationEngine, [String])] = [
+            (.voiceStudioGGUF, [" gguf "]),
+            (.voiceStudio, [" voicestudio ", " voice studio ",
+                            " omnivoice "]),
+            (.kokoro, [" kokoro "]),
+            (.voxCPM2, [" voxcpm2 ", " voxcpm ", " vox "]),
+            (.macVoice, [" voz do mac "]),
+        ]
+        var best: (engine: NarrationEngine, position: Int)?
+        for (engine, needles) in mentions {
+            for needle in needles {
+                if let range = normalized.range(of: needle) {
+                    let position = normalized.distance(
+                        from: normalized.startIndex, to: range.lowerBound)
+                    if best == nil || position < best!.position {
+                        best = (engine, position)
+                    }
+                }
+            }
+        }
+        return best?.engine
+    }
+
     /// Instagram (Meta): publicar foto, Reels, carrossel e Stories.
     /// Conta profissional + app na Meta + token de acesso (OAuth).
     static var instagramPublish: ExternalAPIConfig {
@@ -1581,11 +1650,11 @@ struct ExternalAPIConfig: Identifiable, Codable, Equatable {
         ExternalAPIConfig(
             name: "VoxCPM2 · Narração local",
             apiDescription: """
-            Narração em português pelo VoxCPM2 rodando neste Mac (grátis, sem chave, licença Apache-2.0 para canal monetizado). Use a ação nativa "narrar" com o roteiro em "conteudo": o app chama o serviço local, salva o .wav no Drive e devolve caminho e duração. Descreva a voz em "voz" (ex.: "voz feminina brasileira, calma e clara") ou passe o caminho de um áudio de referência do Drive para clonar. Estado: GET /health mostra se o serviço está no ar e se o modelo já carregou; se estiver fora, a narração cai para a voz do Mac e isso vem declarado no resultado — avise no relatório da etapa qual voz foi usada. Serviço: ~/Library/Application Support/OfficeAgents/VoxCPM2/iniciar.sh
+            API de áudio própria do VoxCPM2 (narração pt-BR neste Mac, grátis, sem chave, Apache-2.0, canal monetizado; lento em 8 GB, com clonagem por áudio de referência em "voz"). Regra de áudio: várias APIs de narração coexistem vinculadas; a ATIVA é a principal e é usada quando o pedido não nomeia motor; pedido pelo nome ("VoxCPM2") usa esta API, ativa ou não, sem trocar a principal. Se falhar, erro declarado — nenhum outro motor entra no lugar. Ação nativa "narrar", roteiro em "conteudo", .wav salvo no Drive.
             """,
             baseURL: "http://127.0.0.1:8809",
             authType: .none,
-            isEnabled: true)
+            isEnabled: false)
     }
 
     /// Kokoro local: narração pt-BR leve e rápida no próprio Mac,
@@ -1595,7 +1664,7 @@ struct ExternalAPIConfig: Identifiable, Codable, Equatable {
         ExternalAPIConfig(
             name: "Kokoro · Narração local rápida",
             apiDescription: """
-            Narração em português brasileiro pelo Kokoro-82M rodando neste Mac (grátis, sem chave, licença Apache-2.0 para canal monetizado, gera em segundos). É o motor padrão da ação nativa "narrar": envie o roteiro em "conteudo" e, se quiser, a voz em "voz" — pm_alex (masculina, padrão), pm_santa (masculina) ou pf_dora (feminina). O app chama o serviço local, salva o .wav no Drive e devolve caminho e duração. Estado: GET /health. Se estiver fora, a narração cai para a voz do Mac e isso vem declarado no resultado — avise no relatório qual voz foi usada. Serviço: ~/Library/Application Support/OfficeAgents/Kokoro/iniciar.sh
+            API de áudio própria do Kokoro-82M (narração pt-BR leve e rápida neste Mac, grátis, sem chave, Apache-2.0, canal monetizado; vozes em "voz": pm_alex padrão, pm_santa, pf_dora). Regra de áudio: várias APIs de narração coexistem vinculadas; a ATIVA é a principal e é usada quando o pedido não nomeia motor; pedido pelo nome ("Kokoro") usa esta API, ativa ou não, sem trocar a principal. Se falhar, erro declarado — nenhum outro motor entra no lugar. Ação nativa "narrar", roteiro em "conteudo", .wav salvo no Drive.
             """,
             baseURL: "http://127.0.0.1:8810",
             authType: .none,
@@ -1650,11 +1719,11 @@ struct ExternalAPIConfig: Identifiable, Codable, Equatable {
         ExternalAPIConfig(
             name: "VoiceStudio · Voz local (não comercial)",
             apiDescription: """
-            VoiceStudio rodando neste Mac (app instalado e aberto pelo Diretor), API local compatível com OpenAI audio na porta 3900: POST /v1/audio/speech com input, voice (perfil salvo) e idioma. AVISO OBRIGATÓRIO: o modelo padrão OmniVoice tem pesos CC-BY-NC, uso NÃO COMERCIAL — nunca use áudio dele em canal monetizado nem venda; serve para teste/laboratório de voz. Pesado em Mac de 8 GB. Não é o motor padrão de narração (esse é o Kokoro). Se o app não estiver aberto, o erro vem declarado; não finja narração.
+            API de áudio própria do VoiceStudio (app do Diretor neste Mac, porta 3900, POST /v1/audio/speech; requer app aberto com modelo carregado; pesado em 8 GB). AVISO: OmniVoice CC-BY-NC, uso NÃO COMERCIAL — nunca em canal monetizado. Regra de áudio: várias APIs de narração coexistem vinculadas; a ATIVA é a principal quando o pedido não nomeia motor; pedido pelo nome ("VoiceStudio") usa esta API, ativa ou não, sem trocar a principal. Se falhar, erro declarado, sem outro motor no lugar.
             """,
             baseURL: "http://localhost:3900",
             authType: .none,
-            isEnabled: true)
+            isEnabled: false)
     }
 
     /// Variante leve do OmniVoice (GGUF quantizada), recomendada
@@ -1663,11 +1732,25 @@ struct ExternalAPIConfig: Identifiable, Codable, Equatable {
         ExternalAPIConfig(
             name: "VoiceStudio GGUF · Voz leve (não comercial)",
             apiDescription: """
-            Variante leve quantizada (GGUF, ~659-945 MB) do OmniVoice no VoiceStudio local, recomendada para o Mac M3 de 8 GB do Diretor: bem menos memória que o modelo padrão. Mesma API local na porta 3900 (POST /v1/audio/speech). AVISO OBRIGATÓRIO: pesos CC-BY-NC, uso NÃO COMERCIAL — nunca em canal monetizado. Serve para teste de voz; narração do canal continua no Kokoro (padrão) ou VoxCPM2 sob pedido.
+            API de áudio própria do VoiceStudio GGUF (OmniVoice quantizado leve, ~659-945 MB, porta 3900, POST /v1/audio/speech; requer VoiceStudio aberto com o modelo GGUF carregado). AVISO: pesos CC-BY-NC, uso NÃO COMERCIAL — nunca em canal monetizado. Regra de áudio: várias APIs de narração coexistem vinculadas; a ATIVA é a principal quando o pedido não nomeia motor; pedido pelo nome ("GGUF" ou "VoiceStudio GGUF") usa esta API, ativa ou não, sem trocar a principal. Se falhar, erro declarado, sem outro motor no lugar.
             """,
             baseURL: "http://127.0.0.1:3900",
             authType: .none,
-            isEnabled: true)
+            isEnabled: false)
+    }
+
+    /// Voz do Mac: narração pela voz do sistema, na sua API
+    /// própria como os outros motores — nunca reserva escondida.
+    /// Só entra se for a ativa principal ou pedida pelo nome.
+    static var macVoice: ExternalAPIConfig {
+        ExternalAPIConfig(
+            name: "Voz do Mac · Narração do sistema",
+            apiDescription: """
+            API de áudio própria da voz do Mac (pt-BR do sistema, grátis, sem chave, sem serviço). Regra de áudio: várias APIs de narração coexistem vinculadas; a ATIVA é a principal quando o pedido não nomeia motor; pedido pelo nome ("voz do Mac") usa esta API, ativa ou não, sem trocar a principal. Ela nunca entra como reserva de outro motor que falhou. Ação nativa "narrar", roteiro em "conteudo", .wav salvo no Drive.
+            """,
+            baseURL: "macos://voz",
+            authType: .none,
+            isEnabled: false)
     }
 
     /// Obsidian: cérebro da empresa. Cofre único Markdown por

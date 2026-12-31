@@ -2558,7 +2558,12 @@ struct OfficeView: View {
                             set: { store.toggleAPI(agentID: selected.id, apiID: api.id, linked: $0) })) {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text("API · \(api.name)").font(.system(size: 12, weight: .medium))
-                                if !api.isEnabled {
+                                if api.isNarrationAPI {
+                                    Text(api.isEnabled
+                                         ? "áudio ativo principal — pedido sem nome usa este"
+                                         : "áudio vinculado — só quando o pedido nomeia este motor")
+                                        .font(.system(size: 10)).foregroundStyle(Theme.muted)
+                                } else if !api.isEnabled {
                                     Text("desativada").font(.system(size: 10)).foregroundStyle(Theme.muted)
                                 }
                             }
@@ -8132,7 +8137,7 @@ struct APIListView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Text("Cadastre APIs externas reutilizáveis e vincule aos agentes que poderão usá-las. O agente recebe nome e descrição no contexto das tarefas, rotinas e pautas — a chave fica no cofre do app (Application Support, só do seu usuário, sem senha do macOS) e nunca é enviada ao modelo.")
+            Text("Cadastre APIs externas reutilizáveis e vincule aos agentes que poderão usá-las. O agente recebe nome e descrição no contexto das tarefas, rotinas e pautas — a chave fica no cofre do app (Application Support, só do seu usuário, sem senha do macOS) e nunca é enviada ao modelo. Áudio: cada motor de narração é uma API própria e vários ficam vinculados; só um fica ATIVO, e o ativo é o principal — pedido sem nomear motor usa ele, pedido pelo nome usa aquela API sem trocar o principal.")
                 .font(.system(size: 12)).foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
             ThinScrollView {
@@ -8153,6 +8158,14 @@ struct APIListView: View {
                                     .font(.system(size: 11)).foregroundStyle(Theme.muted).lineLimit(1)
                                 Text("\(api.baseURL) · \(api.authType.rawValue) · vinculada a \(store.actors.filter { $0.agent.apiIDs.contains(api.id) }.count) agente(s)")
                                     .font(.system(size: 10, design: .monospaced)).foregroundStyle(Theme.muted).lineLimit(1)
+                                if api.isNarrationAPI {
+                                    Text(api.isEnabled
+                                         ? "ÁUDIO ATIVO PRINCIPAL — pedido sem nome usa este motor"
+                                         : "áudio vinculado — só entra quando o pedido nomeia este motor")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundStyle(api.isEnabled ? Theme.accent : Theme.muted)
+                                        .lineLimit(1)
+                                }
                             }
                             Spacer()
                             Toggle("", isOn: Binding(
@@ -8160,7 +8173,11 @@ struct APIListView: View {
                                 set: { store.setAPIEnabled(api.id, enabled: $0) }))
                                 .toggleStyle(.switch).tint(Theme.accent)
                                 .labelsHidden()
-                                .help(api.isEnabled ? "Desativar API" : "Ativar API")
+                                .help(api.isNarrationAPI
+                                      ? (api.isEnabled
+                                         ? "Desativar: nenhum áudio principal até ativar outro"
+                                         : "Ativar como principal: desativa os outros áudios, que seguem vinculados e utilizáveis pelo nome")
+                                      : (api.isEnabled ? "Desativar API" : "Ativar API"))
                             Button("Editar") {
                                 editorTarget = .edit(api)
                             }
@@ -8248,11 +8265,11 @@ struct APILibraryView: View {
                  cost: "Usa sua conta do Flow · sem chave",
                  preset: .flowGoogle, marker: "flow.google.com"),
             Item(id: "kokoro", icon: "waveform", title: "Kokoro · Narração local rápida",
-                 detail: "Narração pt-BR leve e rápida no seu Mac (pm_alex, pm_santa, pf_dora). Motor padrão da narração.",
+                 detail: "Narração pt-BR leve e rápida no seu Mac (pm_alex, pm_santa, pf_dora). API de áudio própria: ativa, é a principal; inativa, só pelo nome.",
                  cost: "Grátis · Apache-2.0 · sem chave",
                  preset: .kokoroLocal, marker: "127.0.0.1:8810"),
             Item(id: "vox", icon: "waveform", title: "VoxCPM2 · Narração local",
-                 detail: "Narração em português de alta qualidade, rodando no seu Mac, com clonagem e design de voz.",
+                 detail: "Narração em português de alta qualidade no seu Mac, com clonagem. API de áudio própria: ativa, é a principal; inativa, só pelo nome.",
                  cost: "Grátis · Apache-2.0 · sem chave",
                  preset: .voxCPM2Local, marker: "127.0.0.1:8809"),
             Item(id: "hf", icon: "film.stack.fill", title: "HyperFrames · HeyGen",
@@ -8289,13 +8306,17 @@ struct APILibraryView: View {
                  preset: .telegramDirector, marker: "api.telegram.org",
                  keyURL: "https://t.me/BotFather", keyLabel: "Criar bot / token"),
             Item(id: "vs", icon: "person.wave.2.fill", title: "VoiceStudio · Voz local",
-                 detail: "Clonagem e design de voz no seu Mac. AVISO: modelo padrão é NÃO COMERCIAL (CC-BY-NC) — não usar em canal monetizado; pesado em 8 GB.",
+                 detail: "Clonagem e design de voz no seu Mac. AVISO: NÃO COMERCIAL (CC-BY-NC). API de áudio própria: ativa, é a principal; inativa, só pelo nome.",
                  cost: "Grátis · não comercial · sem chave",
                  preset: .voiceStudio, marker: "localhost:3900"),
             Item(id: "vsg", icon: "person.wave.2", title: "VoiceStudio GGUF · Voz leve",
-                 detail: "Variante quantizada leve, recomendada para o seu Mac M3 8 GB. Mesmo aviso: NÃO COMERCIAL (CC-BY-NC), só para teste de voz.",
+                 detail: "Variante quantizada leve para o Mac M3 8 GB. AVISO: NÃO COMERCIAL (CC-BY-NC). API de áudio própria: ativa, é a principal; inativa, só pelo nome.",
                  cost: "Grátis · não comercial · sem chave",
                  preset: .voiceStudioGGUF, marker: "127.0.0.1:3900"),
+            Item(id: "mac", icon: "speaker.wave.2", title: "Voz do Mac · Narração do sistema",
+                 detail: "Voz pt-BR do próprio Mac, sem serviço. API de áudio própria: ativa, é a principal; inativa, só pelo nome — nunca reserva de outro motor.",
+                 cost: "Grátis · local · sem chave",
+                 preset: .macVoice, marker: "macos://"),
             Item(id: "sa", icon: "music.quarternote.3", title: "Stable Audio · Gerar música",
                  detail: "Constrói música de fundo por IA a partir de um tema descrito pelo agente.",
                  cost: "25 créditos grátis · depois pago",
@@ -8405,11 +8426,13 @@ struct APIEditor: View {
         if url.contains("flow.google.com") {
             specific = "Gera imagem/vídeo no Google Flow. Requer a aba do Flow aberta e autorizada para o agente (Leitura e ação); o agente chama flow_gerar e o arquivo cai no Drive."
         } else if url.contains("8810") {
-            specific = "Narração local rápida (Kokoro). Sem chave; o serviço sobe sozinho. Peça narração ao agente e o wav cai no Drive."
+            specific = "Kokoro, API de áudio própria. Sem chave; o serviço sobe sozinho. Ativa, é a principal (pedido sem nome usa ela); inativa, só quando o pedido nomeia Kokoro."
         } else if url.contains("8809") {
-            specific = "Narração local VoxCPM2, só sob pedido explícito (lento neste Mac). Sem chave."
+            specific = "VoxCPM2, API de áudio própria (lento neste Mac). Sem chave. Ativa, é a principal (pedido sem nome usa ela); inativa, só quando o pedido nomeia VoxCPM2."
         } else if url.contains("3900") {
-            specific = "VoiceStudio local: requer o app instalado e aberto com o modelo carregado. Áudio não comercial (CC-BY-NC)."
+            specific = "VoiceStudio/GGUF, API de áudio própria: requer o app aberto com o modelo carregado. Não comercial (CC-BY-NC). Ativa, é a principal (pedido sem nome usa ela); inativa, só quando o pedido nomeia este motor."
+        } else if url.contains("macos://") {
+            specific = "Voz do Mac, API de áudio própria: voz pt-BR do sistema, sem serviço nem chave. Ativa, é a principal (pedido sem nome usa ela); inativa, só quando o pedido diz voz do Mac. Nunca entra como reserva de outro motor."
         } else if url.contains("heygen") {
             specific = "HyperFrames: vídeo a partir de HTML. Local é grátis sem chave; nuvem usa a chave HeyGen colada abaixo."
         } else if url.contains("googleapis") {
@@ -8628,7 +8651,11 @@ struct APIEditor: View {
                         }
                     }
                     }
-                    Toggle("API ativa", isOn: $isEnabled).font(.system(size: 13))
+                    Toggle(draft.isNarrationAPI
+                           ? "Áudio ativo principal (pedido sem nome usa este; ativar desativa os outros áudios, que seguem vinculados)"
+                           : "API ativa", isOn: $isEnabled)
+                        .font(.system(size: 13))
+                        .fixedSize(horizontal: false, vertical: true)
                     Divider().overlay(Theme.line)
                     HStack {
                         Text("AGENTES VINCULADOS").font(.system(size: 10, weight: .bold, design: .monospaced))

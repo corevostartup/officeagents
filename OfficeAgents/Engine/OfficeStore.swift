@@ -1271,6 +1271,75 @@ refresh()
             saveAPIsAndSkills()
             save()
         }
+        // Voz do Mac na sua API própria, vinculada a todos e
+        // inativa: motor como os outros, nunca reserva escondida
+        // quando outro motor falha. Excluir não volta (marcador).
+        let macVoiceSeedKey = companyKey("macVoiceSeeded.v1")
+        if !apis.contains(where: { $0.baseURL.contains("macos://") }),
+           !UserDefaults.standard.bool(forKey: macVoiceSeedKey) {
+            let macVoice = ExternalAPIConfig.macVoice
+            apis.append(macVoice)
+            for actor in engine.actors
+            where !actor.agent.apiIDs.contains(macVoice.id) {
+                var agent = actor.agent
+                agent.apiIDs.append(macVoice.id)
+                engine.edit(agent)
+            }
+            UserDefaults.standard.set(true, forKey: macVoiceSeedKey)
+            saveAPIsAndSkills()
+            save()
+        }
+        // Áudio sem nó: várias APIs de narração coexistem
+        // vinculadas, mas só UMA fica ativa — a ativa é a
+        // principal, usada quando o pedido não nomeia motor.
+        // Cadastro antigo com várias ativas: fica o Kokoro (ou a
+        // primeira ativa) e as outras seguem vinculadas, só pelo
+        // nome. Descrição antiga com regra de reserva é trocada
+        // pela regra nova; descrição editada pelo Diretor fica.
+        var audioChanged = false
+        let staleAudioText = ["cai para a voz do Mac",
+                              "Não é o motor padrão",
+                              "narração do canal continua no Kokoro",
+                              "motor padrão da ação"]
+        for i in apis.indices where apis[i].isNarrationAPI {
+            if staleAudioText.contains(where: {
+                apis[i].apiDescription.contains($0)
+            }) {
+                switch apis[i].narrationEngine {
+                case .kokoro:
+                    apis[i].apiDescription =
+                        ExternalAPIConfig.kokoroLocal.apiDescription
+                case .voxCPM2:
+                    apis[i].apiDescription =
+                        ExternalAPIConfig.voxCPM2Local.apiDescription
+                case .voiceStudio:
+                    apis[i].apiDescription =
+                        ExternalAPIConfig.voiceStudio.apiDescription
+                case .voiceStudioGGUF:
+                    apis[i].apiDescription =
+                        ExternalAPIConfig.voiceStudioGGUF.apiDescription
+                case .macVoice:
+                    apis[i].apiDescription =
+                        ExternalAPIConfig.macVoice.apiDescription
+                case nil:
+                    break
+                }
+                audioChanged = true
+            }
+        }
+        let activeAudio = apis.filter { $0.isNarrationAPI && $0.isEnabled }
+        if activeAudio.count > 1 {
+            let keep = activeAudio.first {
+                $0.narrationEngine == .kokoro
+            } ?? activeAudio[0]
+            for i in apis.indices
+            where apis[i].isNarrationAPI && apis[i].id != keep.id
+                && apis[i].isEnabled {
+                apis[i].isEnabled = false
+            }
+            audioChanged = true
+        }
+        if audioChanged { saveAPIsAndSkills() }
         ensureBrainVault()
         if let data = UserDefaults.standard.data(forKey: skillsKey),
            let saved = try? JSONDecoder().decode([AgentSkillConfig].self, from: data) {
@@ -1574,10 +1643,12 @@ refresh()
            !agent.apiIDs.contains(obsidian.id) {
             agent.apiIDs.append(obsidian.id)
         }
-        for gguf in apis where (gguf.baseURL.contains("127.0.0.1:3900")
-            || gguf.name.lowercased().contains("gguf"))
-            && !agent.apiIDs.contains(gguf.id) {
-            agent.apiIDs.append(gguf.id)
+        // Áudio: agente novo nasce vinculado a todas as APIs de
+        // narração cadastradas; a ativa é a principal dele e as
+        // outras ele usa quando o pedido nomeia o motor.
+        for audio in apis where audio.isNarrationAPI
+            && !agent.apiIDs.contains(audio.id) {
+            agent.apiIDs.append(audio.id)
         }
         engine.add(agent)
         ensureBrainVault()
@@ -4379,7 +4450,7 @@ refresh()
             guard stepTries < 2, flowTries < 6 else { return nil }
             var retry = AgentTask(title: failed.title,
                                   instruction: failed.instruction
-                + "\n\nCONTINGÊNCIA (tentativa \(stepTries + 1) de no máximo 2 nesta etapa): a via anterior falhou — \(String(failed.result.prefix(300))). Use uma via DIFERENTE (ex.: API falhou, vá pelo navegador; motor de narração falhou, use outro declarando; ferramenta indisponível, use a equivalente vinculada). Nunca repita a via que falhou, nunca entre em loop. Se esta via também falhar, pare declarado.")
+                + "\n\nCONTINGÊNCIA (tentativa \(stepTries + 1) de no máximo 2 nesta etapa): a via anterior falhou — \(String(failed.result.prefix(300))). Use uma via DIFERENTE (ex.: API falhou, vá pelo navegador; ferramenta indisponível, use a equivalente vinculada). EXCEÇÃO narração: nunca troque de motor — repita só o mesmo motor escolhido ou pare com o erro declarado. Nunca repita a via que falhou, nunca entre em loop. Se esta via também falhar, pare declarado.")
             retry.flowID = failed.flowID
             retry.flowStep = failed.flowStep
             retry.flowTotal = failed.flowTotal
@@ -5011,12 +5082,79 @@ refresh()
         """
     }
 
+    /// Escolha do motor de narração, sem nó e sem reserva:
+    /// 1) pedido nomeia o motor -> aquela API específica (mesmo
+    ///    inativa, desde que vinculada; a principal não muda);
+    /// 2) pedido sem nome -> a API de áudio ATIVA vinculada,
+    ///    que é a principal;
+    /// 3) sem ativa vinculada ou nomeada sem vínculo -> erro
+    ///    declarado. Nenhum outro motor entra no lugar.
+    private struct NarrationChoice {
+        var api: ExternalAPIConfig?
+        var named: Bool
+        var error: String?
+    }
+
+    private func narrationChoice(agent: Agent, instruction: String,
+                                 voiceName: String?,
+                                 requestedAPI: String?)
+        -> NarrationChoice {
+        let linked = apis.filter {
+            $0.isNarrationAPI && agent.apiIDs.contains($0.id)
+        }
+        let hay = [requestedAPI ?? "", voiceName ?? "", instruction]
+            .joined(separator: " ")
+        var mentioned = ExternalAPIConfig.narrationEngineMentioned(in: hay)
+        // Áudio de referência para clonar é entrada explícita do
+        // VoxCPM2 (único motor que clona): vale como nomeá-lo.
+        if mentioned == nil, let voiceName,
+           FileManager.default.fileExists(atPath: voiceName) {
+            mentioned = .voxCPM2
+        }
+        if let mentioned {
+            if let api = linked.first(where: {
+                $0.narrationEngine == mentioned && $0.isEnabled
+            }) ?? linked.first(where: {
+                $0.narrationEngine == mentioned
+            }) {
+                return NarrationChoice(api: api, named: true, error: nil)
+            }
+            return NarrationChoice(
+                api: nil, named: true,
+                error: "ERRO: motor pedido pelo nome (\(mentioned.label)) não está vinculado a \(agent.name). Nenhum outro motor foi usado e nenhum arquivo foi gerado. Vincule a API \(mentioned.label) a este agente na tela APIs e repita o pedido.")
+        }
+        if let principal = linked.first(where: { $0.isEnabled }) {
+            return NarrationChoice(api: principal, named: false,
+                                   error: nil)
+        }
+        if let active = apis.first(where: {
+            $0.isNarrationAPI && $0.isEnabled
+        }) {
+            return NarrationChoice(
+                api: nil, named: false,
+                error: "ERRO: a API de áudio ativa principal é \(active.name), mas ela não está vinculada a \(agent.name). Nenhum outro motor foi usado e nenhum arquivo foi gerado. Vincule \(active.name) a este agente, ou peça um motor pelo nome.")
+        }
+        return NarrationChoice(
+            api: nil, named: false,
+            error: "ERRO: nenhuma API de áudio está ativa (principal). Nenhum motor foi usado e nenhum arquivo foi gerado. Ative uma API de narração na tela APIs — ela vira a principal — ou peça um motor pelo nome.")
+    }
+
     private func performNarration(agent: Agent, task: AgentTask,
                                   text: String, fileName: String,
-                                  voiceName: String?) async -> String {
+                                  voiceName: String?,
+                                  requestedAPI: String?) async -> String {
         let script = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !script.isEmpty else {
             return "ERRO: narração sem texto. Envie o roteiro completo em \"conteudo\"."
+        }
+        let choice = narrationChoice(agent: agent,
+                                     instruction: task.instruction,
+                                     voiceName: voiceName,
+                                     requestedAPI: requestedAPI)
+        guard let api = choice.api, let engine = api.narrationEngine
+        else {
+            return choice.error
+                ?? "ERRO: nenhum motor de narração escolhido; nenhum arquivo foi gerado."
         }
         guard let root = await ensureDriveRoot(
             reason: "\(agent.name) quer gerar a narração e o Drive dos agentes ainda não tem pasta definida.") else {
@@ -5031,93 +5169,68 @@ refresh()
             name = (name as NSString).deletingPathExtension + ".wav"
         }
         let output = uniqueDriveURL(in: folder, fileName: name)
-        // Motor pedido explicitamente na tarefa/voz é OBRIGATÓRIO:
-        // se ele estiver fora/não instalado, erro declarado sem
-        // trocar de motor em silêncio. Reserva só quando nenhum
-        // motor específico foi pedido ou a tarefa autorizou reserva.
-        let hay = ((voiceName ?? "") + " " + task.instruction).lowercased()
-        let fallbackAllowed = hay.contains("reserva") || hay.contains("fallback")
-            || hay.contains("se não der") || hay.contains("se nao der")
-            || hay.contains("pode usar outro") || hay.contains("ou outro motor")
-        let wantsVoiceStudio = hay.contains("voicestudio")
-            || hay.contains("voice studio") || hay.contains("gguf")
-            || hay.contains("omnivoice")
-        let wantsKokoro = hay.contains("kokoro")
-        let wantsMacVoice = hay.contains("voz do mac")
-        let wantsVox = hay.contains("vox")
-            || (voiceName.map { FileManager.default.fileExists(atPath: $0) } ?? false)
-        if wantsVoiceStudio {
-            let vsHeartbeat = longActionHeartbeat(
-                agent: agent, task: task,
-                label: "Narração VoiceStudio GGUF local (gerando)")
-            let vsResult = await voiceStudioNarration(script: script,
-                                                      voiceName: voiceName,
-                                                      output: output)
-            vsHeartbeat.cancel()
-            if let vs = vsResult {
-                recordDriveFile(output, agentName: agent.name,
-                                taskTitle: task.title,
-                                origin: "narração VoiceStudio GGUF local (não comercial)")
-                return "Narração VoiceStudio GGUF gerada e salva no Drive: \(output.path) (\(vs) bytes, wav). AVISO: pesos CC-BY-NC, uso não comercial — não usar em canal monetizado."
-            }
-            if !fallbackAllowed {
-                return "ERRO: motor pedido VoiceStudio GGUF não respondeu em 127.0.0.1:3900 (app não instalado/aberto ou modelo GGUF não carregado). Nenhum outro motor foi usado e nenhum arquivo foi gerado — sem troca silenciosa. Instale/abra o VoiceStudio com o modelo GGUF e repita, ou autorize reserva na tarefa."
-            }
-        }
-        // Kokoro local primeiro: leve, rápido, pt-BR. VoxCPM2 só
-        // sob pedido explícito ou clonagem por áudio de referência.
-        if !wantsVox && !wantsMacVoice {
-            let kokoroHeartbeat = longActionHeartbeat(
-                agent: agent, task: task,
-                label: "Narração Kokoro local (gerando)")
-            await ensureKokoroService()
-            let kokoroResult = await kokoroNarration(script: script,
-                                                     voiceName: voiceName,
-                                                     output: output)
-            kokoroHeartbeat.cancel()
-            if let kokoro = kokoroResult {
-                recordDriveFile(output, agentName: agent.name,
-                                taskTitle: task.title,
-                                origin: "narração Kokoro local (pt-BR)")
-                var durationText = ""
-                if let audio = try? AVAudioFile(forReading: output),
-                   audio.fileFormat.sampleRate > 0 {
-                    let seconds = Double(audio.length) / audio.fileFormat.sampleRate
-                    durationText = String(format: " Duração: %.1f s — a soma dos data-duration dos clips deve fechar esse tempo.", seconds)
-                }
-                return "Narração Kokoro gerada e salva no Drive: \(output.path) (\(kokoro) bytes, wav 24 kHz).\(durationText) Use esse arquivo em \"arquivos\" da ação hyperframes, com <audio src=\"assets/\(output.lastPathComponent)\"> na composição."
-            }
-        }
-        if wantsKokoro && !wantsVox && !fallbackAllowed {
-            return "ERRO: motor pedido Kokoro não respondeu em 127.0.0.1:8810. Nenhum outro motor foi usado e nenhum arquivo foi gerado — sem troca silenciosa. Confira o serviço Kokoro e repita, ou autorize reserva na tarefa."
-        }
-        // VoxCPM2 só quando pedido/clonagem (ver wantsVox acima).
-        let voxHeartbeat = longActionHeartbeat(
+        let heartbeat = longActionHeartbeat(
             agent: agent, task: task,
-            label: "Narração VoxCPM2 (baixando/carregando modelo ou gerando)")
-        var voxResult: Int? = nil
-        if wantsVox {
+            label: "Narração \(api.name) (gerando)")
+        let bytes: Int?
+        switch engine {
+        case .kokoro:
+            await ensureKokoroService()
+            bytes = await kokoroNarration(script: script,
+                                          voiceName: voiceName,
+                                          baseURL: api.baseURL,
+                                          output: output)
+        case .voxCPM2:
             await ensureVoxCPMService()
-            voxResult = await voxCPMNarration(script: script,
-                                              voiceName: voiceName,
-                                              output: output)
+            bytes = await voxCPMNarration(script: script,
+                                          voiceName: voiceName,
+                                          baseURL: api.baseURL,
+                                          output: output)
+        case .voiceStudio, .voiceStudioGGUF:
+            bytes = await voiceStudioNarration(script: script,
+                                               voiceName: voiceName,
+                                               baseURL: api.baseURL,
+                                               output: output)
+        case .macVoice:
+            bytes = await macVoiceNarration(script: script,
+                                            voiceName: voiceName,
+                                            output: output)
         }
-        voxHeartbeat.cancel()
-        if let vox = voxResult {
-            recordDriveFile(output, agentName: agent.name,
-                            taskTitle: task.title,
-                            origin: "narração VoxCPM2 local (pt-BR)")
-            var durationText = ""
-            if let audio = try? AVAudioFile(forReading: output),
-               audio.fileFormat.sampleRate > 0 {
-                let seconds = Double(audio.length) / audio.fileFormat.sampleRate
-                durationText = String(format: " Duração: %.1f s — a soma dos data-duration dos clips deve fechar esse tempo.", seconds)
+        heartbeat.cancel()
+        guard let bytes, bytes > 0 else {
+            let hint: String
+            switch engine {
+            case .kokoro:
+                hint = "Confira o serviço Kokoro (\(api.baseURL))."
+            case .voxCPM2:
+                hint = "Confira o serviço VoxCPM2 (\(api.baseURL))."
+            case .voiceStudio, .voiceStudioGGUF:
+                hint = "Instale/abra o VoiceStudio com o modelo carregado (\(api.baseURL))."
+            case .macVoice:
+                hint = "Confira se há voz pt-BR instalada no Mac (Ajustes > Acessibilidade > Conteúdo Falado)."
             }
-            return "Narração VoxCPM2 gerada e salva no Drive: \(output.path) (\(vox) bytes, wav 48 kHz).\(durationText) Use esse arquivo em \"arquivos\" da ação hyperframes, com <audio src=\"assets/\(output.lastPathComponent)\"> na composição."
+            return "ERRO: motor \(choice.named ? "pedido pelo nome" : "ativo principal") \(api.name) não respondeu. Nenhum outro motor foi usado e nenhum arquivo foi gerado — sem troca silenciosa. \(hint) Repita o pedido ou nomeie outro motor."
         }
-        if wantsVox && !fallbackAllowed {
-            return "ERRO: motor pedido VoxCPM2 não respondeu em 127.0.0.1:8809. Nenhum outro motor foi usado e nenhum arquivo foi gerado — sem troca silenciosa. Confira o serviço VoxCPM2 e repita, ou autorize reserva na tarefa."
+        recordDriveFile(output, agentName: agent.name,
+                        taskTitle: task.title,
+                        origin: "narração \(api.name)")
+        var durationText = ""
+        if let audio = try? AVAudioFile(forReading: output),
+           audio.fileFormat.sampleRate > 0 {
+            let seconds = Double(audio.length) / audio.fileFormat.sampleRate
+            durationText = String(format: " Duração: %.1f s — a soma dos data-duration dos clips deve fechar esse tempo.", seconds)
         }
+        let licenseWarning = (engine == .voiceStudio
+                              || engine == .voiceStudioGGUF)
+            ? " AVISO: pesos CC-BY-NC, uso não comercial — não usar em canal monetizado."
+            : ""
+        return "Narração \(api.name) gerada e salva no Drive: \(output.path) (\(bytes) bytes, wav).\(durationText)\(licenseWarning) Use esse arquivo em \"arquivos\" da ação hyperframes, com <audio src=\"assets/\(output.lastPathComponent)\"> na composição."
+    }
+
+    /// Voz do Mac (AVSpeechSynthesizer): motor como os outros,
+    /// só quando é a ativa principal ou pedida pelo nome.
+    private func macVoiceNarration(script: String, voiceName: String?,
+                                   output: URL) async -> Int? {
         let utterance = AVSpeechUtterance(string: script)
         if let voiceName, !voiceName.isEmpty,
            let named = AVSpeechSynthesisVoice.speechVoices()
@@ -5133,9 +5246,6 @@ refresh()
             var resumed = false
         }
         let box = Box()
-        let heartbeat = longActionHeartbeat(agent: agent, task: task,
-                                            label: "Narração")
-        defer { heartbeat.cancel() }
         let failure: String? = await withCheckedContinuation { continuation in
             let synth = AVSpeechSynthesizer()
             box.synth = synth
@@ -5163,35 +5273,29 @@ refresh()
         box.file = nil
         let size = (try? FileManager.default.attributesOfItem(
             atPath: output.path)[.size] as? Int) ?? 0
-        guard failure == nil, size > 0 else {
-            return "ERRO ao gerar a narração: \(failure ?? "áudio vazio"). Confira se há voz pt-BR instalada no Mac (Ajustes > Acessibilidade > Conteúdo Falado)."
-        }
-        recordDriveFile(output, agentName: agent.name,
-                        taskTitle: task.title,
-                        origin: "narração gerada localmente (voz do Mac)")
-        var durationText = ""
-        if let audio = try? AVAudioFile(forReading: output),
-           audio.fileFormat.sampleRate > 0 {
-            let seconds = Double(audio.length) / audio.fileFormat.sampleRate
-            durationText = String(format: " Duração: %.1f s — a soma dos data-duration dos clips deve fechar esse tempo.", seconds)
-        }
-        return "Narração gerada com a VOZ DO MAC (reserva: Kokoro local fora do ar em 127.0.0.1:8810) e salva no Drive: \(output.path) (\(size) bytes, wav).\(durationText) Declare no relatório que a voz usada foi a do Mac, não a do Kokoro. Use esse arquivo em \"arquivos\" da ação hyperframes, com <audio src=\"assets/\(output.lastPathComponent)\"> na composição."
+        guard failure == nil, size > 0 else { return nil }
+        return size
     }
-
 
     /// VoiceStudio local (API compatível OpenAI audio, porta
     /// 3900). nil = fora do ar/não instalado/erro; quem chama
     /// declara o erro sem trocar de motor em silêncio.
     private func voiceStudioNarration(script: String, voiceName: String?,
+                                      baseURL: String,
                                       output: URL) async -> Int? {
-        guard let url = URL(string: "http://127.0.0.1:3900/v1/audio/speech") else { return nil }
+        let base = baseURL.hasSuffix("/")
+            ? String(baseURL.dropLast()) : baseURL
+        guard let url = URL(string: base + "/v1/audio/speech") else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.timeoutInterval = 600
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let voice = (voiceName?.isEmpty == false
-                     && !(voiceName!.lowercased().contains("gguf"))
-                     && !(voiceName!.lowercased().contains("voicestudio")))
+        let voiceLower = (voiceName ?? "").lowercased()
+        let voice = (!voiceLower.isEmpty
+                     && !voiceLower.contains("gguf")
+                     && !voiceLower.contains("voicestudio")
+                     && !voiceLower.contains("voice studio")
+                     && !voiceLower.contains("omnivoice"))
             ? voiceName! : "default"
         request.httpBody = try? JSONSerialization.data(
             withJSONObject: ["model": "tts-1", "input": script,
@@ -5226,11 +5330,15 @@ refresh()
         }
     }
 
-    /// Chama o Kokoro local; nil = fora do ar/erro (reserva Mac).
-    /// Vozes pt-BR: pm_alex (padrão), pm_santa, pf_dora.
+    /// Chama o Kokoro local; nil = fora do ar/erro (quem chama
+    /// declara, sem trocar de motor). Vozes: pm_alex, pm_santa,
+    /// pf_dora.
     private func kokoroNarration(script: String, voiceName: String?,
+                                 baseURL: String,
                                  output: URL) async -> Int? {
-        guard let url = URL(string: "http://127.0.0.1:8810/narrate") else { return nil }
+        let base = baseURL.hasSuffix("/")
+            ? String(baseURL.dropLast()) : baseURL
+        guard let url = URL(string: base + "/narrate") else { return nil }
         let lower = (voiceName ?? "").lowercased()
         let voice = ["pm_alex", "pm_santa", "pf_dora"].first { lower.contains($0) }
             ?? (lower.contains("feminin") || lower.contains("dora") ? "pf_dora"
@@ -5272,10 +5380,13 @@ refresh()
     }
 
     /// Chama o serviço local VoxCPM2; nil = fora do ar/erro
-    /// (quem chama usa a voz do Mac como reserva declarada).
+    /// (quem chama declara, sem trocar de motor).
     private func voxCPMNarration(script: String, voiceName: String?,
+                                 baseURL: String,
                                  output: URL) async -> Int? {
-        guard let url = URL(string: "http://127.0.0.1:8809/narrate") else { return nil }
+        let base = baseURL.hasSuffix("/")
+            ? String(baseURL.dropLast()) : baseURL
+        guard let url = URL(string: base + "/narrate") else { return nil }
         var payload: [String: String] = ["text": script]
         if let voiceName, !voiceName.isEmpty {
             if FileManager.default.fileExists(atPath: voiceName) {
@@ -6406,6 +6517,13 @@ refresh()
     /// deixar o agente sem vínculo e sem cartão.
     private func instructionAsksAPI(_ api: ExternalAPIConfig,
                                     instruction: String) -> Bool {
+        // Áudio: o pedido nomeia o MOTOR (Kokoro, GGUF, VoxCPM2,
+        // VoiceStudio, voz do Mac) e casa com a API daquele motor
+        // — "GGUF" não chama a API VoiceStudio comum, e vice-versa.
+        if let engine = api.narrationEngine {
+            return ExternalAPIConfig.narrationEngineMentioned(
+                in: instruction) == engine
+        }
         let text = " " + normalizedAPIText(instruction) + " "
         let generic: Set<String> = [
             "api", "local", "voz", "leve", "nao", "comercial",
@@ -6454,6 +6572,12 @@ refresh()
         // Recusando, erro declarado. Vale para qualquer API.
         for api in apis where !agent.apiIDs.contains(api.id)
             || !api.isEnabled {
+            // Áudio vinculado mas inativo: pedido pelo nome usa
+            // aquela API direto, sem cartão e sem virar principal.
+            // Cartão só se ela nem vinculada estiver.
+            if api.isNarrationAPI, agent.apiIDs.contains(api.id) {
+                continue
+            }
             guard instructionAsksAPI(api, instruction: task.instruction)
             else { continue }
             let answer = await askUser(
@@ -6465,7 +6589,10 @@ refresh()
                 if !agent.apiIDs.contains(api.id) {
                     agent.apiIDs.append(api.id)
                 }
-                if let i = apis.firstIndex(where: { $0.id == api.id }) {
+                // Áudio: vincular pelo cartão não troca a ativa
+                // principal; a nomeada vale para este pedido.
+                if !api.isNarrationAPI,
+                   let i = apis.firstIndex(where: { $0.id == api.id }) {
                     apis[i].isEnabled = true
                 }
                 saveAPIsAndSkills()
@@ -6545,9 +6672,9 @@ refresh()
         EDIÇÃO FFmpeg: montar/cortar/juntar vídeo é a ação nativa "editar_video" (cenas do Drive com duração, narração e música opcionais, proporção 9:16 ou 16:9); nunca invente comando de terminal. Só conclua citando o MP4 devolvido.
         {"acao":"mensagem_diretor","modo":"relatorio","conteudo":"texto curto para o Diretor no Telegram"}
         TELEGRAM: "mensagem_diretor" modo "relatorio" só envia; modo "perguntar" envia e espera a resposta do Diretor. Só pergunte em buraco obrigatório ou contingência esgotada.
-        CONTINGÊNCIA SEM LOOP: se uma via falhar (API Flow, ferramenta), tente UMA via alternativa diferente (navegador, reserva) e registre a troca; EXCEÇÃO: motor/ferramenta pedido explicitamente na tarefa é obrigatório — se estiver fora, pare com erro declarado, sem trocar em silêncio, salvo reserva autorizada na tarefa; nunca repita a via que falhou, nunca fique tentando em loop gastando token. Esgotadas as vias, pare declarado e pergunte ao Diretor.
+        CONTINGÊNCIA SEM LOOP: se uma via falhar (API Flow, ferramenta), tente UMA via alternativa diferente (navegador, reserva) e registre a troca; EXCEÇÃO: narração nunca troca de motor — o motor escolhido (o nomeado no pedido, ou a API de áudio ativa principal) é obrigatório; se falhar, pare com o erro declarado e não tente outro motor sem o Diretor pedir pelo nome. Nunca repita a via que falhou, nunca fique tentando em loop gastando token. Esgotadas as vias, pare declarado e pergunte ao Diretor.
         {"acao":"narrar","arquivo":"narracao.wav","conteudo":"texto completo da narração, cena a cena"}
-        NARRAÇÃO (voz local do Mac, grátis, sem chave): a ação "narrar" gera o áudio da narração em pt-BR e salva no Drive; só conclua com o caminho devolvido. Para o vídeo final, passe o .wav em "arquivos" da ação hyperframes e inclua na composição um elemento <audio class="clip" src="assets/narracao.wav" data-start="0" data-duration="DURAÇÃO">; o tempo de cada imagem (data-start/data-duration de cada clip) deve acompanhar os trechos da narração.
+        NARRAÇÃO: cada motor (Kokoro, VoiceStudio GGUF, VoxCPM2, VoiceStudio, voz do Mac) é uma API própria e várias ficam vinculadas a você. Pedido sem nomear motor: a ação "narrar" usa a API de áudio ATIVA PRINCIPAL (marcada no seu contexto) — não preencha "api". Pedido que nomeia o motor: preencha "api" com esse nome (ex.: {"acao":"narrar","api":"VoiceStudio GGUF","arquivo":"narracao.wav","conteudo":"..."}) e o app usa aquela API, ativa ou não, sem trocar a principal. O .wav cai no Drive; só conclua com o caminho devolvido e cite o motor que o resultado declarar. Para o vídeo final, passe o .wav em "arquivos" da ação hyperframes e inclua na composição um elemento <audio class="clip" src="assets/narracao.wav" data-start="0" data-duration="DURAÇÃO">; o tempo de cada imagem (data-start/data-duration de cada clip) deve acompanhar os trechos da narração.
         {"acao":"transcrever","arquivo":"/caminho/narracao.wav"}
         TRANSCRIÇÃO COM TEMPOS + PLANO DE CENAS: a ação "transcrever" ouve o áudio da narração com Whisper local gratuito e devolve cada frase com início/fim reais (mm:ss) e salva no Drive a transcrição e o plano de cenas por trecho (trecho, narração, cena a preencher, texto na tela). Use esses tempos reais na edição; nunca invente duração de cena.
         {"acao":"musica","modo":"buscar","arquivo":"musica-fundo.mp3","conteudo":"calm piano background music, warm and soft"}
@@ -6799,11 +6926,13 @@ refresh()
                             agent.apiIDs.append(existing.id)
                         }
                         var enabled = existing
-                        enabled.isEnabled = true
-                        if let i = apis.firstIndex(where: {
-                            $0.id == existing.id
-                        }) {
-                            apis[i].isEnabled = true
+                        if !existing.isNarrationAPI {
+                            enabled.isEnabled = true
+                            if let i = apis.firstIndex(where: {
+                                $0.id == existing.id
+                            }) {
+                                apis[i].isEnabled = true
+                            }
                         }
                         saveAPIsAndSkills()
                         engine.edit(agent)
@@ -7065,10 +7194,13 @@ refresh()
                     conversation += "\n\nResultado da ação: RECUSADO pelo app. O Diretor pediu SEM SALVAR — não gere áudio. Entregue o texto na conclusão, em JSON."
                     continue
                 }
+                let narrationPick = narrationChoice(
+                    agent: agent, instruction: task.instruction,
+                    voiceName: action.voz, requestedAPI: action.api)
                 let allowedNarrate = await requestActionPermission(
                     agent: agent, task: task, actionKey: "action:narrar",
                     title: "\(agent.name) quer gerar a narração do vídeo",
-                    detail: "Tarefa: \(task.title)\nVoz local do Mac em pt-BR, sem chave e sem custo. O áudio cai no Drive dos agentes.")
+                    detail: "Tarefa: \(task.title)\nMotor: \(narrationPick.api?.name ?? "nenhum escolhido — o erro vem declarado, sem troca de motor")\(narrationPick.named ? " (pedido pelo nome)" : " (ativa principal)"). O áudio cai no Drive dos agentes.")
                 guard allowedNarrate else {
                     actionLog.append("Narração negada por você.")
                     conversation += "\n\nResultado da ação: você negou a narração. Conclua registrando isso. Próxima ação em JSON."
@@ -7079,7 +7211,8 @@ refresh()
                     agent: agent, task: task,
                     text: action.conteudo ?? action.texto ?? "",
                     fileName: action.arquivo ?? "narracao.wav",
-                    voiceName: action.voz)
+                    voiceName: action.voz,
+                    requestedAPI: action.api)
                 logTaskStep(agent: agent, task: task, String(narration.prefix(300)))
                 actionLog.append(cleanOutcomeSummary(narration, limit: 180))
                 savedFiles.append(contentsOf: existingFilePaths(in: narration)
@@ -10541,6 +10674,19 @@ refresh()
             }.joined(separator: "\n")
             system += "\n\nAPIs externas vinculadas a você (para referência; sem chaves):\n\(list)"
         }
+        // Áudio, regra curta: cada motor na sua API, vários
+        // vinculados; a ATIVA é a principal (pedido sem nome),
+        // pedido pelo nome usa aquela API sem trocar a principal,
+        // e falha nunca troca de motor em silêncio.
+        let agentAudio = apis.filter {
+            $0.isNarrationAPI && agent.apiIDs.contains($0.id)
+        }
+        if !agentAudio.isEmpty {
+            let list = agentAudio.map { api in
+                "- \(api.name)\(api.isEnabled ? " [ATIVA PRINCIPAL]" : " [vinculada, só pelo nome]")"
+            }.joined(separator: "\n")
+            system += "\n\nÁUDIO/NARRAÇÃO — suas APIs de narração vinculadas:\n\(list)\nRegra: pedido sem nomear motor usa a ATIVA PRINCIPAL; pedido que nomeia o motor (ex.: \"com GGUF\", \"no Kokoro\") usa aquela API específica, ativa ou não, sem trocar a principal. Na ação narrar, nomeie o motor em \"api\" só quando o Diretor nomeou; sem nome, não preencha \"api\". Se o motor falhar, registre o erro e pare: nunca tente outro motor sem o Diretor pedir pelo nome."
+        }
         return system
     }
 
@@ -11738,6 +11884,15 @@ refresh()
         } else {
             apis.append(api)
         }
+        // Áudio: só uma API de narração ativa (a principal).
+        // Salvar uma ativa desativa as outras, que continuam
+        // cadastradas e vinculadas, utilizáveis pelo nome.
+        if api.isNarrationAPI && api.isEnabled {
+            for i in apis.indices
+            where apis[i].isNarrationAPI && apis[i].id != api.id {
+                apis[i].isEnabled = false
+            }
+        }
         for actor in engine.actors {
             var agent = actor.agent
             let linked = agent.apiIDs.contains(api.id)
@@ -11770,6 +11925,14 @@ refresh()
     func setAPIEnabled(_ id: UUID, enabled: Bool) {
         guard let index = apis.firstIndex(where: { $0.id == id }) else { return }
         apis[index].isEnabled = enabled
+        // Áudio: ativar uma API de narração a torna a principal
+        // e desativa as outras (seguem vinculadas, só pelo nome).
+        if enabled && apis[index].isNarrationAPI {
+            for i in apis.indices
+            where i != index && apis[i].isNarrationAPI {
+                apis[i].isEnabled = false
+            }
+        }
         saveAPIsAndSkills()
         refresh()
     }
@@ -11786,6 +11949,11 @@ refresh()
     /// Testa a conexão com uma requisição GET simples ao endpoint.
     /// A chave (digitada ou do Keychain) vai só na requisição, nunca na tela.
     func testAPIConnection(_ api: ExternalAPIConfig, typedKey: String) async -> String {
+        if api.narrationEngine == .macVoice {
+            return AVSpeechSynthesisVoice(language: "pt-BR") != nil
+                ? "Voz do Mac pronta: voz pt-BR do sistema instalada, sem endpoint nem chave."
+                : "Voz do Mac sem voz pt-BR instalada (Ajustes > Acessibilidade > Conteúdo Falado)."
+        }
         let base = api.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard var components = URLComponents(string: base),
               let scheme = components.scheme, scheme == "http" || scheme == "https",
@@ -14137,8 +14305,20 @@ refresh()
     /// cadastro (chave do cofre, nunca exposta).
     private func checkAPI(_ api: ExternalAPIConfig) async -> TICheckItem {
         if !api.isEnabled {
-            return TICheckItem(kind: "API", name: api.name, verdict: .disabled,
-                               detail: "API desativada no cadastro.")
+            return TICheckItem(
+                kind: "API", name: api.name, verdict: .disabled,
+                detail: api.isNarrationAPI
+                    ? "Áudio vinculado, inativo: só entra quando o pedido nomeia este motor; a ativa é a principal."
+                    : "API desativada no cadastro.")
+        }
+        if api.narrationEngine == .macVoice {
+            let ready = AVSpeechSynthesisVoice(language: "pt-BR") != nil
+            return TICheckItem(
+                kind: "API", name: api.name,
+                verdict: ready ? .working : .failed,
+                detail: ready
+                    ? "Áudio ativo principal: voz pt-BR do sistema instalada."
+                    : "Áudio ativo principal, mas sem voz pt-BR instalada no Mac.")
         }
         let key = KeychainStore.load(for: api.id) ?? ""
         if api.authType != .none && key.isEmpty {

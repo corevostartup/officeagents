@@ -1470,6 +1470,9 @@ struct ExternalAPIConfig: Identifiable, Codable, Equatable {
             isEnabled: true)
     }
 
+    /// Padrão do sistema (Cássio, 31/12/2026): toda API com
+    /// chave/token facilita — botão "Pegar chave/token" abrindo
+    /// a página oficial e links oficiais já na sugestão/editor.
     /// Links oficiais para conectar cada serviço conhecido.
     static func helpLinks(forBaseURL baseURL: String)
         -> [(label: String, url: String)]? {
@@ -1528,6 +1531,32 @@ struct ExternalAPIConfig: Identifiable, Codable, Equatable {
                  "https://app.heygen.com/developers/api"),
                 ("2. Documentação HyperFrames",
                  "https://www.heygen.com/docs/hyperframes"),
+            ]
+        }
+        if baseURL.contains("api.telegram.org") {
+            return [
+                ("1. Criar o bot e pegar o token (@BotFather)",
+                 "https://t.me/BotFather"),
+                ("2. Documentação oficial de bots do Telegram",
+                 "https://core.telegram.org/bots"),
+            ]
+        }
+        if baseURL.contains("flow.google.com") {
+            return [
+                ("1. Abrir o Google Flow (sem chave, usa sua conta)",
+                 "https://flow.google.com/"),
+            ]
+        }
+        if baseURL.contains("ffmpeg.org") {
+            return [
+                ("1. Site oficial do FFmpeg (local, sem chave)",
+                 "https://ffmpeg.org/"),
+            ]
+        }
+        if baseURL.contains("localhost:3900") || baseURL.contains("127.0.0.1:3900") {
+            return [
+                ("1. VoiceStudio no GitHub (local, sem chave)",
+                 "https://github.com/debpalash/VoiceStudio"),
             ]
         }
         return nil

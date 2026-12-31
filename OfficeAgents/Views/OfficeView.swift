@@ -8102,6 +8102,10 @@ struct APILibraryView: View {
         let cost: String
         let preset: ExternalAPIConfig
         let marker: String
+        /// Padrão do sistema: API com chave/token sempre traz
+        /// botão "Pegar chave" para a página oficial.
+        var keyURL: String? = nil
+        var keyLabel: String = "Pegar chave"
     }
 
     private var items: [Item] {
@@ -8121,19 +8125,23 @@ struct APILibraryView: View {
             Item(id: "hf", icon: "film.stack.fill", title: "HyperFrames · HeyGen",
                  detail: "Renderiza vídeo a partir de HTML/CSS/JS. Local é grátis; a nuvem usa sua chave HeyGen.",
                  cost: "Local grátis · nuvem com créditos",
-                 preset: .hyperFramesHeyGen, marker: "api.heygen.com"),
+                 preset: .hyperFramesHeyGen, marker: "api.heygen.com",
+                 keyURL: "https://app.heygen.com/developers/api", keyLabel: "Pegar chave"),
             Item(id: "yt", icon: "play.rectangle.fill", title: "YouTube · Publicar vídeo",
                  detail: "Publica vídeo no canal com título e descrição pela API oficial do Google.",
                  cost: "Grátis · autorização OAuth uma vez",
-                 preset: .youtubePublish, marker: "googleapis.com"),
+                 preset: .youtubePublish, marker: "googleapis.com",
+                 keyURL: "https://console.cloud.google.com/apis/credentials", keyLabel: "Pegar credencial"),
             Item(id: "ig", icon: "camera.fill", title: "Instagram · Publicar",
                  detail: "Publica foto, Reels e Stories em conta profissional pela API oficial da Meta.",
                  cost: "Grátis · autorização OAuth uma vez",
-                 preset: .instagramPublish, marker: "graph.instagram.com"),
+                 preset: .instagramPublish, marker: "graph.instagram.com",
+                 keyURL: "https://developers.facebook.com/apps/", keyLabel: "Criar app / token"),
             Item(id: "px", icon: "photo.on.rectangle.angled", title: "Pexels · Fotos e vídeos",
                  detail: "Banco de fotos e vídeos gratuitos para a etapa de mídia dos vídeos.",
                  cost: "Grátis · chave gratuita",
-                 preset: .pexelsMedia, marker: "api.pexels.com"),
+                 preset: .pexelsMedia, marker: "api.pexels.com",
+                 keyURL: "https://www.pexels.com/api/", keyLabel: "Pegar chave"),
             Item(id: "ov", icon: "music.note", title: "Openverse · Música gratuita",
                  detail: "Música de fundo com licença aberta para usar nos vídeos do canal.",
                  cost: "Grátis · CC0/CC BY · sem chave",
@@ -8145,7 +8153,8 @@ struct APILibraryView: View {
             Item(id: "tg", icon: "paperplane.fill", title: "Telegram · Canal com o Diretor",
                  detail: "A CEO manda relatório e pergunta para você no Telegram; sua resposta volta como instrução para a empresa.",
                  cost: "Grátis · token do bot no cofre",
-                 preset: .telegramDirector, marker: "api.telegram.org"),
+                 preset: .telegramDirector, marker: "api.telegram.org",
+                 keyURL: "https://t.me/BotFather", keyLabel: "Criar bot / token"),
             Item(id: "vs", icon: "person.wave.2.fill", title: "VoiceStudio · Voz local",
                  detail: "Clonagem e design de voz no seu Mac. AVISO: modelo padrão é NÃO COMERCIAL (CC-BY-NC) — não usar em canal monetizado; pesado em 8 GB.",
                  cost: "Grátis · não comercial · sem chave",
@@ -8157,7 +8166,8 @@ struct APILibraryView: View {
             Item(id: "sa", icon: "music.quarternote.3", title: "Stable Audio · Gerar música",
                  detail: "Constrói música de fundo por IA a partir de um tema descrito pelo agente.",
                  cost: "25 créditos grátis · depois pago",
-                 preset: .stableAudioMusic, marker: "api.stability.ai"),
+                 preset: .stableAudioMusic, marker: "api.stability.ai",
+                 keyURL: "https://platform.stability.ai/account/keys", keyLabel: "Pegar chave"),
         ]
     }
 
@@ -8201,14 +8211,27 @@ struct APILibraryView: View {
                             Text(item.cost)
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(Theme.accent)
-                            Button {
-                                onPick(item.preset)
-                            } label: {
-                                Label(added ? "Adicionar outra" : "Adicionar",
-                                      systemImage: "plus.circle.fill")
-                                    .lineLimit(1)
+                            HStack(spacing: 8) {
+                                Button {
+                                    onPick(item.preset)
+                                } label: {
+                                    Label(added ? "Adicionar outra" : "Adicionar",
+                                          systemImage: "plus.circle.fill")
+                                        .lineLimit(1)
+                                }
+                                .buttonStyle(ChromeButton(primary: !added))
+                                if let keyURL = item.keyURL,
+                                   let url = URL(string: keyURL) {
+                                    Button {
+                                        NSWorkspace.shared.open(url)
+                                    } label: {
+                                        Label(item.keyLabel, systemImage: "key.fill")
+                                            .lineLimit(1)
+                                    }
+                                    .buttonStyle(ChromeButton())
+                                    .help("Abre a página oficial para pegar a chave/token")
+                                }
                             }
-                            .buttonStyle(ChromeButton(primary: !added))
                         }
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)

@@ -6065,6 +6065,7 @@ struct OfficeView: View {
         NSApp.terminate(nil)
     }
 
+    @ViewBuilder
     private var notificationsPanel: some View {
         if store.notificationsPanelVisible {
             VStack(alignment: .leading, spacing: 10) {

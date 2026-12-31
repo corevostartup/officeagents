@@ -8305,6 +8305,42 @@ struct APIEditor: View {
     @State private var hasSavedKey = false
     @State private var testResult = ""
     @State private var testing = false
+    @State private var showingAPIInfo = false
+
+    /// (i) informativo: processo de uso curto e objetivo.
+    /// Padrão para toda API, inclusive as novas.
+    private var apiInfoText: String {
+        let url = baseURL.lowercased()
+        let specific: String
+        if url.contains("flow.google.com") {
+            specific = "Gera imagem/vídeo no Google Flow. Requer a aba do Flow aberta e autorizada para o agente (Leitura e ação); o agente chama flow_gerar e o arquivo cai no Drive."
+        } else if url.contains("8810") {
+            specific = "Narração local rápida (Kokoro). Sem chave; o serviço sobe sozinho. Peça narração ao agente e o wav cai no Drive."
+        } else if url.contains("8809") {
+            specific = "Narração local VoxCPM2, só sob pedido explícito (lento neste Mac). Sem chave."
+        } else if url.contains("3900") {
+            specific = "VoiceStudio local: requer o app instalado e aberto com o modelo carregado. Áudio não comercial (CC-BY-NC)."
+        } else if url.contains("heygen") {
+            specific = "HyperFrames: vídeo a partir de HTML. Local é grátis sem chave; nuvem usa a chave HeyGen colada abaixo."
+        } else if url.contains("googleapis") {
+            specific = "Publica no YouTube com OAuth uma vez: crie a credencial nos links, cole o JSON/token no campo de chave e peça a publicação ao agente."
+        } else if url.contains("instagram") || url.contains("facebook") {
+            specific = "Publica no Instagram profissional com OAuth uma vez: crie o app nos links, pegue o token e cole no campo de chave."
+        } else if url.contains("telegram") {
+            specific = "Telegram da CEO: crie o bot no @BotFather, cole o token no campo de chave e mande /start ao bot uma vez."
+        } else if url.contains("pexels") {
+            specific = "Fotos/vídeos gratuitos: pegue a chave grátis nos links, cole abaixo e o agente busca mídia para os vídeos."
+        } else if url.contains("openverse") {
+            specific = "Música gratuita de licença aberta, sem chave. O agente busca e baixa para o Drive."
+        } else if url.contains("stability") {
+            specific = "Gera música (créditos). Pegue a chave nos links e cole no campo de chave."
+        } else if url.contains("ffmpeg") || name.lowercased().contains("ffmpeg") {
+            specific = "Edição de vídeo local: o agente manda cenas/tempos/narração e o MP4 pronto cai no Drive. Sem chave."
+        } else {
+            specific = "API externa reutilizável pelos agentes vinculados."
+        }
+        return specific + "\n1. Se pedir chave/token, pegue nos links oficiais desta tela. 2. Cole no campo de chave (fica no cofre, nunca vai ao modelo). 3. Marque os agentes vinculados. 4. Salve. 5. Peça a tarefa ao agente — ele usa a API sozinho."
+    }
     private let draftID: UUID
 
     init(store: OfficeStore, api: ExternalAPIConfig?, isPreset: Bool = false, onClose: @escaping () -> Void) {
@@ -8346,6 +8382,25 @@ struct APIEditor: View {
                 .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 12)
             ThinScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 6) {
+                        Text("Como usar esta API")
+                            .font(.system(size: 12, weight: .semibold))
+                        Button { showingAPIInfo.toggle() } label: {
+                            Image(systemName: "info.circle")
+                                .font(.system(size: 14))
+                        }
+                        .buttonStyle(.plain).foregroundStyle(Theme.accent)
+                        .help("Explicação curta do processo de uso")
+                        Spacer()
+                    }
+                    if showingAPIInfo {
+                        Text(apiInfoText)
+                            .font(.system(size: 11)).foregroundStyle(Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Theme.panelLight, in: RoundedRectangle(cornerRadius: 9))
+                    }
                     field("Nome") {
                         TextField("ex.: Clima, CRM, Estoque…", text: $name).textFieldStyle(AppTextFieldStyle())
                     }

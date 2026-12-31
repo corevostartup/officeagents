@@ -7189,6 +7189,7 @@ export default {
             .onChange(of: showingAPIs) { _, v in if v { bringPanelToFront("apis") } }
             .onChange(of: showingSkills) { _, v in if v { bringPanelToFront("skills") } }
             .onChange(of: showingModels) { _, v in if v { bringPanelToFront("models") } }
+            .scrollIndicators(.hidden)
             .onChange(of: showingSettings) { _, v in if v { bringPanelToFront("settings"); updateTokenSaved = KeychainStore.hasUsableKey(for: Self.githubTokenID); cfTokenSaved = KeychainStore.hasUsableKey(for: Self.cloudflareTokenID) } }
             .onChange(of: store.directorPanelVisible) { _, v in if v { bringPanelToFront("director") } }
             .onChange(of: flowDetailsID) { _, v in if v != nil { bringPanelToFront("flowDetails") } }

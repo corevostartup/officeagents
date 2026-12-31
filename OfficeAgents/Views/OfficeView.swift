@@ -6899,6 +6899,13 @@ export default {
 
     @ViewBuilder
     private var workspacePanels: some View {
+            workspacePanelsA
+            workspacePanelsB
+            workspacePanelsC
+    }
+
+    @ViewBuilder
+    private var workspacePanelsA: some View {
             atasPanel.zIndex(z("atas"))
             meetingPanel.zIndex(z("meeting"))
             fiscalPanel.zIndex(z("fiscal"))
@@ -6912,6 +6919,10 @@ export default {
                     .padding(12)
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }
+    }
+
+    @ViewBuilder
+    private var workspacePanelsB: some View {
             notificationsPanel.zIndex(z("notifications"))
             if showingSettings { settingsPanel.zIndex(z("settings")) }
             infirmaryPanel.zIndex(z("infirmary"))
@@ -6936,6 +6947,10 @@ export default {
                     .padding(12)
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }
+    }
+
+    @ViewBuilder
+    private var workspacePanelsC: some View {
             // Notebook do Diretor contido na área da empresa:
             // quase toda essa área, um pouco menor, com margem
             // igual dentro dela — sem cobrir a lista lateral de
@@ -6958,9 +6973,8 @@ export default {
             }
     }
 
-    private var workspace: some View {
-        VStack(spacing: 14) {
-            ZStack(alignment: .topLeading) {
+    @ViewBuilder
+    private var workspaceScene: some View {
             VStack(spacing: 0) {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
@@ -7229,6 +7243,10 @@ export default {
             .background(Theme.panel)
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line, lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private var workspaceOverlays: some View {
             detailsPopup.zIndex(z("details"))
             // Configurações do agente no mesmo lugar e padrão dos
             // detalhes: painel lateral esquerdo, deslizando, com a
@@ -7247,7 +7265,10 @@ export default {
                 .zIndex(z("editor"))
             }
             workspacePanels
-            }
+    }
+
+    private func stageTrackingA<V: View>(_ v: V) -> some View {
+        v
             .onChange(of: store.detailsVisible) { _, v in if v { bringPanelToFront("details") } }
             .onChange(of: store.tasksPanelVisible) { _, v in if v { bringPanelToFront("tasks") } }
             .onChange(of: showingFlows) { _, v in if v { bringPanelToFront("flows") } }
@@ -7260,6 +7281,10 @@ export default {
             .onChange(of: showingCompanyDashboard) { _, v in if v { bringPanelToFront("dashboard") } }
             .onChange(of: taskDetailsTaskID) { _, v in if v != nil { bringPanelToFront("taskDetails") } }
             .onChange(of: editorTarget?.id) { _, v in if v != nil { bringPanelToFront("editor") } }
+    }
+
+    private func stageTrackingB<V: View>(_ v: V) -> some View {
+        v
             .onChange(of: showingCompanyRooms) { _, v in if v { bringPanelToFront("rooms") } }
             .onChange(of: showingAPIs) { _, v in if v { bringPanelToFront("apis") } }
             .onChange(of: showingSkills) { _, v in if v { bringPanelToFront("skills") } }
@@ -7272,6 +7297,10 @@ export default {
             .onChange(of: store.notificationsPanelVisible) { _, v in if v { bringPanelToFront("notifications") } }
             .onChange(of: store.meetingPanelID) { _, v in if v != nil { bringPanelToFront("meeting") } }
             .onChange(of: store.selectedID) { _, v in if v != nil && store.detailsVisible { bringPanelToFront("details") } }
+    }
+
+    private func stageAnimations<V: View>(_ v: V) -> some View {
+        v
             .animation(.easeInOut(duration: 0.3), value: store.detailsVisible)
             .animation(.easeInOut(duration: 0.3), value: editorTarget?.id)
             .animation(.easeInOut(duration: 0.3), value: store.atasPanelVisible)
@@ -7291,7 +7320,19 @@ export default {
             .animation(.easeInOut(duration: 0.25), value: store.directorPanelVisible)
             .animation(.easeInOut(duration: 0.25), value: store.brainPanelVisible)
             .animation(.easeInOut(duration: 0.25), value: flowDetailsID)
-            bottomTasksPanel
+    }
+
+    private var workspaceStage: some View {
+        stageAnimations(stageTrackingB(stageTrackingA(
+            ZStack(alignment: .topLeading) {
+                workspaceScene
+                workspaceOverlays
+            }
+        )))
+    }
+
+    @ViewBuilder
+    private var updateBanner: some View {
             if !updatePhase.isEmpty {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
@@ -7305,6 +7346,13 @@ export default {
                 .zIndex(999)
                 .allowsHitTesting(false)
             }
+    }
+
+    private var workspace: some View {
+        VStack(spacing: 14) {
+            workspaceStage
+            bottomTasksPanel
+            updateBanner
         }
         .task {
             LauncherController.shared.install()

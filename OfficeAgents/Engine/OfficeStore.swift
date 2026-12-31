@@ -4709,6 +4709,7 @@ refresh()
         let voxHeartbeat = longActionHeartbeat(
             agent: agent, task: task,
             label: "Narração VoxCPM2 (baixando/carregando modelo ou gerando)")
+        await ensureVoxCPMService()
         let voxResult = await voxCPMNarration(script: script,
                                             voiceName: voiceName,
                                             output: output)
@@ -4783,6 +4784,28 @@ refresh()
             durationText = String(format: " Duração: %.1f s — a soma dos data-duration dos clips deve fechar esse tempo.", seconds)
         }
         return "Narração gerada com a VOZ DO MAC (reserva: serviço VoxCPM2 fora do ar em 127.0.0.1:8809) e salva no Drive: \(output.path) (\(size) bytes, wav).\(durationText) Declare no relatório que a voz usada foi a do Mac, não a do VoxCPM2. Use esse arquivo em \"arquivos\" da ação hyperframes, com <audio src=\"assets/\(output.lastPathComponent)\"> na composição."
+    }
+
+    /// Serviço VoxCPM2 fora do ar: sobe sozinho pelo iniciar.sh
+    /// instalado e espera o health responder antes de narrar.
+    private func ensureVoxCPMService() async {
+        func healthy() async -> Bool {
+            guard let url = URL(string: "http://127.0.0.1:8809/health") else { return false }
+            var req = URLRequest(url: url); req.timeoutInterval = 3
+            return (try? await URLSession.shared.data(for: req)) != nil
+        }
+        if await healthy() { return }
+        let start = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/OfficeAgents/VoxCPM2/iniciar.sh")
+        guard FileManager.default.fileExists(atPath: start.path) else { return }
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        proc.arguments = [start.path]
+        try? proc.run()
+        for _ in 0..<30 {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if await healthy() { return }
+        }
     }
 
     /// Chama o serviço local VoxCPM2; nil = fora do ar/erro
@@ -5799,6 +5822,12 @@ refresh()
                 }
             }
             if let paren = line.range(of: " (origem:") {
+                line = String(line[..<paren.lowerBound])
+            }
+            if !line.hasPrefix("/"), let slash = line.range(of: " /") {
+                line = String(line[slash.lowerBound...]).trimmingCharacters(in: .whitespaces)
+            }
+            if let paren = line.range(of: " (") {
                 line = String(line[..<paren.lowerBound])
             }
             guard line.hasPrefix("/") else { continue }

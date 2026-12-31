@@ -728,6 +728,8 @@ struct OfficeView: View {
     @AppStorage("updateLastCheck") private var updateLastCheck: Double = 0
     @State private var updateTokenDraft = ""
     @State private var updateStatus = ""
+    @State private var updateTokenSaved = false
+    @State private var updateTokenCheck = ""
     @State private var updateReadyPath = ""
     @State private var updatePhase = ""
     private func setUpdatePhase(_ phase: String) {
@@ -749,6 +751,9 @@ struct OfficeView: View {
     @State private var editingCompanyName = false
     @State private var companyNameDraft = ""
     @State private var showingNewCompany = false
+    @State private var showingRemoteCompany = false
+    @AppStorage("remoteCompanyAddress") private var remoteCompanyAddress = ""
+    @AppStorage("remoteCompanyName") private var remoteCompanyName = ""
     @State private var newCompanyName = ""
     @State private var newCompanyRoomKinds: Set<AgentRoom> = [.marketing, .financeiro, .design]
     @State private var showingCompanyRooms = false
@@ -1080,6 +1085,9 @@ struct OfficeView: View {
         .sheet(isPresented: $showingNewCompany) {
             newCompanySheet
         }
+        .sheet(isPresented: $showingRemoteCompany) {
+            remoteCompanySheet
+        }
         .confirmationDialog("Remover esta sala?", isPresented: Binding(
             get: { roomToRemove != nil },
             set: { if !$0 { roomToRemove = nil } }), titleVisibility: .visible) {
@@ -1203,6 +1211,34 @@ struct OfficeView: View {
             Text("Principal de convivência é onde ficam café, descanso e mesinhas.")
                 .font(.system(size: 11)).foregroundStyle(Theme.muted)
         }
+    }
+
+    /// Empresa remota: assistir e decidir numa empresa que roda
+    /// em outro computador (ex.: Mac Mini). Conexão em breve;
+    /// endereço fica salvo para quando ligar.
+    private var remoteCompanySheet: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            AppPanelHeader(icon: "antenna.radiowaves.left.and.right",
+                           title: "Empresa remota",
+                           subtitle: "Acesse uma empresa que roda em outro computador: você assiste em tempo real e toma decisões daqui, os agentes trabalham lá.") {
+                showingRemoteCompany = false
+            }
+            TextField("Nome (ex.: Mac Mini)", text: $remoteCompanyName)
+                .textFieldStyle(AppTextFieldStyle())
+            TextField("Endereço do outro computador", text: $remoteCompanyAddress)
+                .textFieldStyle(AppTextFieldStyle())
+            Text("Conexão remota em breve. O endereço fica salvo neste computador para quando ela ligar — nada é enviado ainda.")
+                .font(.system(size: 11)).foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("Fechar") { showingRemoteCompany = false }
+                    .buttonStyle(ChromeButton(primary: true))
+            }
+        }
+        .padding(22)
+        .frame(width: 480)
+        .appPanel()
     }
 
     /// Criar empresa escolhendo as salas modulares dela.
@@ -5951,6 +5987,16 @@ struct OfficeView: View {
             Text("Projeto em GitHub privado. Verificação 2x ao dia; com automático ligado, baixa e prepara em segundo plano sem fechar. Aplicar exige relançamento rápido do app no macOS — estado, tarefas e fluxo são preservados pela continuidade ao reabrir.")
                 .font(.system(size: 11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             TextField("Repositório privado (dono/repositorio)", text: $updateRepo).textFieldStyle(.roundedBorder)
+            HStack(spacing: 6) {
+                Image(systemName: updateTokenSaved ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                    .foregroundStyle(updateTokenSaved ? Color.green : Color.orange)
+                Text(updateTokenSaved ? "Token salvo no cofre" : "Nenhum token salvo ainda")
+                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text)
+                if !updateTokenCheck.isEmpty {
+                    Text("· \(updateTokenCheck)").font(.system(size: 11)).foregroundStyle(Theme.muted)
+                }
+                Spacer()
+            }
             SecureField(KeychainStore.hasUsableKey(for: Self.githubTokenID) ? "Token do GitHub guardado no cofre — cole para trocar" : "Token do GitHub para atualizações", text: $updateTokenDraft).textFieldStyle(.roundedBorder)
             Text("O token não é nativo nem fica no código: você digita aqui e ele vai só para o cofre do app. Quem não tem token não baixa do repositório privado.")
                 .font(.system(size: 11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
@@ -5958,7 +6004,13 @@ struct OfficeView: View {
             HStack {
                 Button("Salvar token no cofre") {
                     let clean = updateTokenDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !clean.isEmpty { KeychainStore.save(clean, for: Self.githubTokenID); updateTokenDraft = ""; updateStatus = "Token guardado no cofre." }
+                    if !clean.isEmpty {
+                        KeychainStore.save(clean, for: Self.githubTokenID)
+                        updateTokenDraft = ""
+                        updateTokenSaved = KeychainStore.hasUsableKey(for: Self.githubTokenID)
+                        updateStatus = updateTokenSaved ? "Token salvo no cofre. Testando acesso ao repositório…" : "Não consegui guardar o token no cofre."
+                        Task { await checkForUpdate(force: true) }
+                    } else { updateStatus = "Cole o token antes de salvar." }
                 }.buttonStyle(ChromeButton(primary: true))
                 Button("Verificar agora") { Task { await checkForUpdate(force: true) } }.buttonStyle(ChromeButton())
                 if !updateReadyPath.isEmpty {
@@ -5994,13 +6046,13 @@ struct OfficeView: View {
             guard (resp as? HTTPURLResponse)?.statusCode == 200,
                   let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let tag = obj["tag_name"] as? String else {
-                updateStatus = "GitHub não respondeu com uma release (confira repositório e token)."; return
+                updateTokenCheck = "token recusado ou sem release"; updateStatus = "GitHub não respondeu com uma release (confira repositório e token)."; return
             }
             let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
             func nums(_ s: String) -> [Int] { s.split { !$0.isNumber }.map { Int($0) ?? 0 } }
             guard nums(tag).lexicographicallyPrecedes(nums(current)) == false, nums(tag) != nums(current) else {
                 setUpdatePhase("")
-                updateStatus = "Você já está na versão mais recente (\(current))."; return
+                updateTokenCheck = "acesso ao GitHub OK"; updateStatus = "Token funcionando. Você já está na versão mais recente (\(current))."; return
             }
             let assets = obj["assets"] as? [[String: Any]] ?? []
             guard let asset = assets.first(where: { ($0["name"] as? String ?? "").hasSuffix(".zip") }),
@@ -6363,6 +6415,9 @@ struct OfficeView: View {
                                     } label: {
                                         Label("Nova empresa", systemImage: "plus.circle")
                                     }
+                                    Button { showingRemoteCompany = true } label: {
+                                        Label("Empresa remota…", systemImage: "antenna.radiowaves.left.and.right")
+                                    }
                                     if store.companies.count > 1 {
                                         Divider()
                                         ForEach(store.companies.filter {
@@ -6666,7 +6721,7 @@ struct OfficeView: View {
             .onChange(of: showingAPIs) { _, v in if v { bringPanelToFront("apis") } }
             .onChange(of: showingSkills) { _, v in if v { bringPanelToFront("skills") } }
             .onChange(of: showingModels) { _, v in if v { bringPanelToFront("models") } }
-            .onChange(of: showingSettings) { _, v in if v { bringPanelToFront("settings") } }
+            .onChange(of: showingSettings) { _, v in if v { bringPanelToFront("settings"); updateTokenSaved = KeychainStore.hasUsableKey(for: Self.githubTokenID) } }
             .onChange(of: store.directorPanelVisible) { _, v in if v { bringPanelToFront("director") } }
             .onChange(of: flowDetailsID) { _, v in if v != nil { bringPanelToFront("flowDetails") } }
             .onChange(of: store.notificationsPanelVisible) { _, v in if v { bringPanelToFront("notifications") } }

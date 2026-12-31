@@ -13,6 +13,73 @@ import SpriteKit
 /// pelo menu "Encerrar launcher" (clique manual do usuário).
 /// O vigia (LaunchAgent + script) relança o app se ele fechar/cair,
 /// exceto quando o usuário encerrou o launcher manualmente.
+
+/// Empresa Remota (item 19, etapas 1-3): relay Cloudflare Free.
+/// Host publica snapshot só quando muda; viewer assiste; presença pelo nome.
+final class RemoteRelay: ObservableObject {
+    static let shared = RemoteRelay()
+    @Published var status = "desconectado"
+    @Published var viewers: [String] = []
+    @Published var mirror: [String: Any] = [:]
+    @Published var mirrorAt: Date?
+    private var task: URLSessionWebSocketTask?
+    private var lastHash = 0
+    var isHost = false
+
+    func connect(relay: String, code: String, name: String, host: Bool) {
+        disconnect()
+        var base = relay.trimmingCharacters(in: .whitespaces)
+        if base.hasPrefix("https://") { base = "wss://" + base.dropFirst(8) }
+        if base.hasPrefix("http://") { base = "ws://" + base.dropFirst(7) }
+        let q = "room=\(code)&role=\(host ? "host" : "viewer")&name=\(name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? name)"
+        guard !base.isEmpty, !code.isEmpty, !name.isEmpty,
+              let url = URL(string: "\(base)/?\(q)") else {
+            status = "preencha relay, código e nome"; return
+        }
+        isHost = host
+        let t = URLSession.shared.webSocketTask(with: url)
+        task = t; t.resume()
+        status = host ? "publicando esta empresa…" : "conectando para assistir…"
+        receive()
+    }
+    func disconnect() { task?.cancel(with: .goingAway, reason: nil); task = nil; viewers = [] }
+    private func receive() {
+        task?.receive { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                switch result {
+                case .failure:
+                    self.status = "sem sinal — confira relay/código e tente de novo"
+                case .success(let msg):
+                    if case .string(let text) = msg,
+                       let data = text.data(using: .utf8),
+                       let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                        if obj["type"] as? String == "presence" {
+                            self.viewers = obj["viewers"] as? [String] ?? []
+                            if self.isHost { self.status = "ao vivo para \(self.viewers.count) espectador(es)" }
+                        } else if obj["type"] as? String == "snapshot",
+                                  let snap = obj["data"] as? [String: Any] {
+                            self.mirror = snap; self.mirrorAt = Date()
+                            self.status = "assistindo ao vivo"
+                        }
+                    }
+                    self.receive()
+                }
+            }
+        }
+    }
+    /// Só envia quando o snapshot muda (cota do plano Free é do dono).
+    func publish(_ snapshot: [String: Any]) {
+        guard isHost, let task,
+              let data = try? JSONSerialization.data(withJSONObject: ["type": "snapshot", "data": snapshot]),
+              let text = String(data: data, encoding: .utf8) else { return }
+        let h = text.hashValue
+        guard h != lastHash else { return }
+        lastHash = h
+        task.send(.string(text)) { _ in }
+    }
+}
+
 final class LauncherController: NSObject, NSWindowDelegate {
     static let shared = LauncherController()
     private var item: NSStatusItem?
@@ -755,6 +822,9 @@ struct OfficeView: View {
     @AppStorage("remoteCompanyAddress") private var remoteCompanyAddress = ""
     @AppStorage("remoteCompanyName") private var remoteCompanyName = ""
     @AppStorage("remoteUserName") private var remoteUserName = ""
+    @AppStorage("remoteRelayURL") private var remoteRelayURL = ""
+    @AppStorage("remotePairingCode") private var remotePairingCode = ""
+    @ObservedObject private var relay = RemoteRelay.shared
     @State private var newCompanyName = ""
     @State private var newCompanyRoomKinds: Set<AgentRoom> = [.marketing, .financeiro, .design]
     @State private var showingCompanyRooms = false
@@ -1089,6 +1159,7 @@ struct OfficeView: View {
         .sheet(isPresented: $showingNewCompany) {
             newCompanySheet
         }
+        .onReceive(Timer.publish(every: 5, on: .main, in: .common).autoconnect()) { _ in if relay.isHost { publishRemoteSnapshot() } }
         .sheet(isPresented: $showingRemoteCompany) {
             remoteCompanySheet
         }
@@ -1217,6 +1288,23 @@ struct OfficeView: View {
         }
     }
 
+    func publishRemoteSnapshot() {
+        let agents: [[String: Any]] = store.actors.map { actor in
+            let running = actor.agent.tasks.first { $0.status == .running }
+            return ["name": actor.agent.name,
+                    "function": actor.agent.declaredFunction,
+                    "state": running.map { "executando: \($0.title)" } ?? "ocioso/standby"]
+        }
+        let tasks: [[String: Any]] = store.actors.flatMap { actor in
+            actor.agent.tasks.suffix(20).map { t in
+                ["agent": actor.agent.name, "title": t.title,
+                 "status": t.status.rawValue,
+                 "flow": t.flowID != nil ? "etapa \(t.flowStep ?? 0)/\(t.flowTotal ?? 0)" : ""]
+            }
+        }
+        relay.publish(["company": store.companyName, "agents": agents, "tasks": tasks])
+    }
+
     /// Empresa remota: assistir e decidir numa empresa que roda
     /// em outro computador (ex.: Mac Mini). Conexão em breve;
     /// endereço fica salvo para quando ligar.
@@ -1234,12 +1322,43 @@ struct OfficeView: View {
                 .fixedSize(horizontal: false, vertical: true)
             TextField("Nome (ex.: Mac Mini)", text: $remoteCompanyName)
                 .textFieldStyle(AppTextFieldStyle())
-            TextField("Endereço do outro computador", text: $remoteCompanyAddress)
+            TextField("Endereço do relay Cloudflare (https://…workers.dev)", text: $remoteRelayURL)
                 .textFieldStyle(AppTextFieldStyle())
-            Text("Conexão remota em breve. O endereço fica salvo neste computador para quando ela ligar — nada é enviado ainda.")
+            HStack {
+                TextField("Código de pareamento", text: $remotePairingCode)
+                    .textFieldStyle(AppTextFieldStyle())
+                Button("Gerar código") {
+                    remotePairingCode = String(UUID().uuidString.prefix(12)).lowercased()
+                }
+            }
+            Text("Relay gratuito no Cloudflare (Workers Free): o código do servidor fica na pasta relay do projeto, com instruções de cadastro. Gerar código novo revoga o antigo. O app só envia quando o estado muda; a cota é gerenciada pelo dono da conta.")
                 .font(.system(size: 11)).foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
+            Text("Estado: \(relay.status)")
+                .font(.system(size: 11, weight: .semibold))
+            if !relay.viewers.isEmpty {
+                Text("Ao vivo agora: \(relay.viewers.joined(separator: ", "))")
+                    .font(.system(size: 11)).foregroundStyle(Theme.muted)
+            }
+            if let company = relay.mirror["company"] as? String {
+                Text("Espelho: \(company) · \((relay.mirror["agents"] as? [[String: Any]])?.count ?? 0) agentes · \((relay.mirror["tasks"] as? [[String: Any]])?.count ?? 0) tarefas")
+                    .font(.system(size: 11)).foregroundStyle(Theme.muted)
+                ForEach(Array(((relay.mirror["agents"] as? [[String: Any]]) ?? []).enumerated()), id: \.offset) { _, a in
+                    Text("• \(a["name"] as? String ?? "?") — \(a["state"] as? String ?? "")")
+                        .font(.system(size: 11))
+                }
+            }
             HStack {
+                Button("Publicar esta empresa") {
+                    relay.connect(relay: remoteRelayURL, code: remotePairingCode,
+                                  name: remoteUserName, host: true)
+                    publishRemoteSnapshot()
+                }.disabled(remoteUserName.isEmpty)
+                Button("Assistir empresa remota") {
+                    relay.connect(relay: remoteRelayURL, code: remotePairingCode,
+                                  name: remoteUserName, host: false)
+                }.disabled(remoteUserName.isEmpty)
+                Button("Desconectar") { relay.disconnect(); relay.status = "desconectado" }
                 Spacer()
                 Button("Fechar") { showingRemoteCompany = false }
                     .buttonStyle(ChromeButton(primary: true))

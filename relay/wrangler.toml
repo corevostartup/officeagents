@@ -1,0 +1,11 @@
+name = "officeagents-relay"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+[[durable_objects.bindings]]
+name = "COMPANY_ROOM"
+class_name = "CompanyRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["CompanyRoom"]

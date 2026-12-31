@@ -549,6 +549,10 @@ struct AgentTask: Identifiable, Codable, Equatable {
     /// Log etapa por etapa da execução (detalhes da tarefa).
     /// Opcional para tarefas salvas antigas, sem log.
     var log: [TaskLogEntry]? = nil
+    /// Conclusão com troca/substituição em relação ao pedido
+    /// (motor, ferramenta, responsável, via): nota curta para o
+    /// selo discreto de alerta nos detalhes. Opcional p/ antigas.
+    var substitutionNote: String? = nil
     /// Fluxo em cadeia: etapa só entra na fila quando a etapa
     /// anterior (dependsOnTaskID, de outro agente) concluir de
     /// verdade; a entrega dela é injetada na instrução desta.

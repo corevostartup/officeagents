@@ -3558,11 +3558,44 @@ refresh()
         refresh()
     }
 
+    /// Detecta conclusão com troca/substituição em relação ao
+    /// pedido (motor, ferramenta, responsável, via alternativa,
+    /// reserva) a partir do resultado/log declarados. Nota curta
+    /// para o selo discreto de alerta; nil sem desvio detectado.
+    static func substitutionNote(result: String,
+                                 log: [TaskLogEntry]?) -> String? {
+        let hay = (result + "\n" + (log ?? []).map(\.text).joined(separator: "\n"))
+            .lowercased()
+        let markers: [(String, String)] = [
+            ("voz do mac (reserva", "foi necessário trocar para a voz do Mac para concluir"),
+            ("reserva:", "foi necessário usar a reserva para concluir"),
+            ("via alternativa", "foi necessário trocar de via para concluir"),
+            ("assumi esta etapa como reserva", "outro agente assumiu como reserva para concluir"),
+            ("foi necessário trocar", "foi necessário trocar para concluir"),
+            ("troquei para", "houve troca para concluir"),
+            ("trocado para", "houve troca para concluir"),
+            ("substituí", "houve substituição para concluir"),
+            ("substituido", "houve substituição para concluir"),
+            ("substituído", "houve substituição para concluir"),
+            ("em vez do pedido", "foi entregue diferente do pedido"),
+            ("diferente do pedido", "foi entregue diferente do pedido"),
+        ]
+        for (marker, note) in markers where hay.contains(marker) {
+            return note
+        }
+        return nil
+    }
+
     private func updateTask(agentID: UUID, taskID: UUID, status: AgentTaskStatus, result: String? = nil) {
         guard var agent = engine.agent(agentID),
               let index = agent.tasks.firstIndex(where: { $0.id == taskID }) else { return }
         agent.tasks[index].status = status
         if let result { agent.tasks[index].result = result }
+        if status == .done {
+            agent.tasks[index].substitutionNote =
+                Self.substitutionNote(result: agent.tasks[index].result,
+                                      log: agent.tasks[index].log)
+        }
         if status == .done || status == .failed || status == .denied || status == .interrupted {
             agent.tasks[index].finishedAt = Date()
         } else {
@@ -4906,13 +4939,42 @@ refresh()
             name = (name as NSString).deletingPathExtension + ".wav"
         }
         let output = uniqueDriveURL(in: folder, fileName: name)
-        // Kokoro local primeiro: leve, rápido, pt-BR. VoxCPM2 só
-        // sob pedido explícito (voz contém "vox") ou clonagem por
-        // áudio de referência — é lento demais neste Mac para ser
-        // padrão. Fora do ar, voz do Mac como reserva declarada.
-        let wantsVox = (voiceName?.lowercased().contains("vox") ?? false)
+        // Motor pedido explicitamente na tarefa/voz é OBRIGATÓRIO:
+        // se ele estiver fora/não instalado, erro declarado sem
+        // trocar de motor em silêncio. Reserva só quando nenhum
+        // motor específico foi pedido ou a tarefa autorizou reserva.
+        let hay = ((voiceName ?? "") + " " + task.instruction).lowercased()
+        let fallbackAllowed = hay.contains("reserva") || hay.contains("fallback")
+            || hay.contains("se não der") || hay.contains("se nao der")
+            || hay.contains("pode usar outro") || hay.contains("ou outro motor")
+        let wantsVoiceStudio = hay.contains("voicestudio")
+            || hay.contains("voice studio") || hay.contains("gguf")
+            || hay.contains("omnivoice")
+        let wantsKokoro = hay.contains("kokoro")
+        let wantsMacVoice = hay.contains("voz do mac")
+        let wantsVox = hay.contains("vox")
             || (voiceName.map { FileManager.default.fileExists(atPath: $0) } ?? false)
-        if !wantsVox {
+        if wantsVoiceStudio {
+            let vsHeartbeat = longActionHeartbeat(
+                agent: agent, task: task,
+                label: "Narração VoiceStudio GGUF local (gerando)")
+            let vsResult = await voiceStudioNarration(script: script,
+                                                      voiceName: voiceName,
+                                                      output: output)
+            vsHeartbeat.cancel()
+            if let vs = vsResult {
+                recordDriveFile(output, agentName: agent.name,
+                                taskTitle: task.title,
+                                origin: "narração VoiceStudio GGUF local (não comercial)")
+                return "Narração VoiceStudio GGUF gerada e salva no Drive: \(output.path) (\(vs) bytes, wav). AVISO: pesos CC-BY-NC, uso não comercial — não usar em canal monetizado."
+            }
+            if !fallbackAllowed {
+                return "ERRO: motor pedido VoiceStudio GGUF não respondeu em 127.0.0.1:3900 (app não instalado/aberto ou modelo GGUF não carregado). Nenhum outro motor foi usado e nenhum arquivo foi gerado — sem troca silenciosa. Instale/abra o VoiceStudio com o modelo GGUF e repita, ou autorize reserva na tarefa."
+            }
+        }
+        // Kokoro local primeiro: leve, rápido, pt-BR. VoxCPM2 só
+        // sob pedido explícito ou clonagem por áudio de referência.
+        if !wantsVox && !wantsMacVoice {
             let kokoroHeartbeat = longActionHeartbeat(
                 agent: agent, task: task,
                 label: "Narração Kokoro local (gerando)")
@@ -4933,6 +4995,9 @@ refresh()
                 }
                 return "Narração Kokoro gerada e salva no Drive: \(output.path) (\(kokoro) bytes, wav 24 kHz).\(durationText) Use esse arquivo em \"arquivos\" da ação hyperframes, com <audio src=\"assets/\(output.lastPathComponent)\"> na composição."
             }
+        }
+        if wantsKokoro && !wantsVox && !fallbackAllowed {
+            return "ERRO: motor pedido Kokoro não respondeu em 127.0.0.1:8810. Nenhum outro motor foi usado e nenhum arquivo foi gerado — sem troca silenciosa. Confira o serviço Kokoro e repita, ou autorize reserva na tarefa."
         }
         // VoxCPM2 só quando pedido/clonagem (ver wantsVox acima).
         let voxHeartbeat = longActionHeartbeat(
@@ -4957,6 +5022,9 @@ refresh()
                 durationText = String(format: " Duração: %.1f s — a soma dos data-duration dos clips deve fechar esse tempo.", seconds)
             }
             return "Narração VoxCPM2 gerada e salva no Drive: \(output.path) (\(vox) bytes, wav 48 kHz).\(durationText) Use esse arquivo em \"arquivos\" da ação hyperframes, com <audio src=\"assets/\(output.lastPathComponent)\"> na composição."
+        }
+        if wantsVox && !fallbackAllowed {
+            return "ERRO: motor pedido VoxCPM2 não respondeu em 127.0.0.1:8809. Nenhum outro motor foi usado e nenhum arquivo foi gerado — sem troca silenciosa. Confira o serviço VoxCPM2 e repita, ou autorize reserva na tarefa."
         }
         let utterance = AVSpeechUtterance(string: script)
         if let voiceName, !voiceName.isEmpty,
@@ -5018,6 +5086,32 @@ refresh()
         return "Narração gerada com a VOZ DO MAC (reserva: Kokoro local fora do ar em 127.0.0.1:8810) e salva no Drive: \(output.path) (\(size) bytes, wav).\(durationText) Declare no relatório que a voz usada foi a do Mac, não a do Kokoro. Use esse arquivo em \"arquivos\" da ação hyperframes, com <audio src=\"assets/\(output.lastPathComponent)\"> na composição."
     }
 
+
+    /// VoiceStudio local (API compatível OpenAI audio, porta
+    /// 3900). nil = fora do ar/não instalado/erro; quem chama
+    /// declara o erro sem trocar de motor em silêncio.
+    private func voiceStudioNarration(script: String, voiceName: String?,
+                                      output: URL) async -> Int? {
+        guard let url = URL(string: "http://127.0.0.1:3900/v1/audio/speech") else { return nil }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 600
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let voice = (voiceName?.isEmpty == false
+                     && !(voiceName!.lowercased().contains("gguf"))
+                     && !(voiceName!.lowercased().contains("voicestudio")))
+            ? voiceName! : "default"
+        request.httpBody = try? JSONSerialization.data(
+            withJSONObject: ["model": "omnivoice-gguf", "input": script,
+                             "voice": voice, "response_format": "wav",
+                             "language": "pt"])
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              data.count > 1000,
+              data.prefix(4) == Data("RIFF".utf8),
+              (try? data.write(to: output)) != nil else { return nil }
+        return data.count
+    }
 
     /// Serviço Kokoro fora do ar: sobe sozinho pelo iniciar.sh.
     private func ensureKokoroService() async {
@@ -6276,7 +6370,7 @@ refresh()
         EDIÇÃO FFmpeg: montar/cortar/juntar vídeo é a ação nativa "editar_video" (cenas do Drive com duração, narração e música opcionais, proporção 9:16 ou 16:9); nunca invente comando de terminal. Só conclua citando o MP4 devolvido.
         {"acao":"mensagem_diretor","modo":"relatorio","conteudo":"texto curto para o Diretor no Telegram"}
         TELEGRAM: "mensagem_diretor" modo "relatorio" só envia; modo "perguntar" envia e espera a resposta do Diretor. Só pergunte em buraco obrigatório ou contingência esgotada.
-        CONTINGÊNCIA SEM LOOP: se uma via falhar (API Flow, motor de narração, ferramenta), tente UMA via alternativa diferente (navegador, outro motor declarado, reserva) e registre a troca; nunca repita a via que falhou, nunca fique tentando em loop gastando token. Esgotadas as vias, pare declarado e pergunte ao Diretor.
+        CONTINGÊNCIA SEM LOOP: se uma via falhar (API Flow, ferramenta), tente UMA via alternativa diferente (navegador, reserva) e registre a troca; EXCEÇÃO: motor/ferramenta pedido explicitamente na tarefa é obrigatório — se estiver fora, pare com erro declarado, sem trocar em silêncio, salvo reserva autorizada na tarefa; nunca repita a via que falhou, nunca fique tentando em loop gastando token. Esgotadas as vias, pare declarado e pergunte ao Diretor.
         {"acao":"narrar","arquivo":"narracao.wav","conteudo":"texto completo da narração, cena a cena"}
         NARRAÇÃO (voz local do Mac, grátis, sem chave): a ação "narrar" gera o áudio da narração em pt-BR e salva no Drive; só conclua com o caminho devolvido. Para o vídeo final, passe o .wav em "arquivos" da ação hyperframes e inclua na composição um elemento <audio class="clip" src="assets/narracao.wav" data-start="0" data-duration="DURAÇÃO">; o tempo de cada imagem (data-start/data-duration de cada clip) deve acompanhar os trechos da narração.
         {"acao":"transcrever","arquivo":"/caminho/narracao.wav"}

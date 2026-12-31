@@ -6017,6 +6017,21 @@ struct OfficeView: View {
                 Text(task.title)
                     .font(.system(size: 13, weight: .semibold))
                     .fixedSize(horizontal: false, vertical: true)
+                if task.status == .done,
+                   let note = task.substitutionNote
+                       ?? OfficeStore.substitutionNote(result: task.result,
+                                                      log: task.log) {
+                    // Selo discreto: conclusão com troca/substituição
+                    // em relação ao pedido, sem poluir a tela.
+                    HStack(spacing: 5) {
+                        Text("⚠").font(.system(size: 11))
+                        Text(note).font(.system(size: 11, weight: .medium))
+                    }
+                    .foregroundStyle(Color(hex: 0xE8C97A))
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(Color(hex: 0xE8C97A).opacity(0.14), in: Capsule())
+                    .help("Esta tarefa concluiu com uma troca/substituição em relação ao pedido. Veja a conclusão e o log.")
+                }
                 Text("Criada em \(task.createdAt.formatted(date: .abbreviated, time: .shortened))"
                      + (task.finishedAt.map {
                          " · terminou em \($0.formatted(date: .abbreviated, time: .shortened))"
@@ -8105,8 +8120,9 @@ struct APILibraryView: View {
         let cost: String
         let preset: ExternalAPIConfig
         let marker: String
-        /// Padrão do sistema: API com chave/token sempre traz
-        /// botão "Pegar chave" para a página oficial.
+        /// Pegar chave/token fica só na tela interna do editor,
+        /// onde a chave é colada — Biblioteca externa sem botão
+        /// para não confundir o fluxo.
         var keyURL: String? = nil
         var keyLabel: String = "Pegar chave"
     }
@@ -8223,17 +8239,6 @@ struct APILibraryView: View {
                                         .lineLimit(1)
                                 }
                                 .buttonStyle(ChromeButton(primary: !added))
-                                if let keyURL = item.keyURL,
-                                   let url = URL(string: keyURL) {
-                                    Button {
-                                        NSWorkspace.shared.open(url)
-                                    } label: {
-                                        Label(item.keyLabel, systemImage: "key.fill")
-                                            .lineLimit(1)
-                                    }
-                                    .buttonStyle(ChromeButton())
-                                    .help("Abre a página oficial para pegar a chave/token")
-                                }
                             }
                         }
                         .padding(12)
@@ -8323,12 +8328,16 @@ struct APIEditor: View {
                             Text("CONECTAR — LINKS OFICIAIS").font(.system(size: 10, weight: .bold, design: .monospaced))
                                 .foregroundStyle(Theme.muted)
                             ForEach(links, id: \.url) { link in
-                                Button(link.label) {
+                                Button {
                                     if let url = URL(string: link.url) {
                                         NSWorkspace.shared.open(url)
                                     }
+                                } label: {
+                                    Label(link.label, systemImage: "key.fill")
+                                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                                 }
-                                .buttonStyle(.link).font(.system(size: 12))
+                                .buttonStyle(ChromeButton())
+                                .help("Abre a página oficial — pegue a chave/token e cole no campo de chave abaixo")
                             }
                             Text("Não é id e senha: as plataformas oficiais pedem autorização uma vez (OAuth) e entregam um token. Cole o token no campo de chave abaixo; ele fica no cofre do app e nunca vai ao modelo.")
                                 .font(.system(size: 11)).foregroundStyle(Theme.muted)

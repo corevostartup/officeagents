@@ -6897,6 +6897,67 @@ export default {
         }
     }
 
+    @ViewBuilder
+    private var workspacePanels: some View {
+            atasPanel.zIndex(z("atas"))
+            meetingPanel.zIndex(z("meeting"))
+            fiscalPanel.zIndex(z("fiscal"))
+            tiPanel.zIndex(z("ti"))
+            ceoPanel.zIndex(z("ceo"))
+            companyDashboardPanel.zIndex(z("dashboard"))
+            // Salas da empresa no mesmo padrão dos painéis gerais:
+            // dentro da área do escritório, à esquerda deslizando.
+            if showingCompanyRooms {
+                companyRoomsPanel.zIndex(z("rooms"))
+                    .padding(12)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+            }
+            notificationsPanel.zIndex(z("notifications"))
+            if showingSettings { settingsPanel.zIndex(z("settings")) }
+            infirmaryPanel.zIndex(z("infirmary"))
+            tasksPanel.zIndex(z("tasks"))
+            if showingFlows { flowsPanel.zIndex(z("flows")) }
+            if showingFlowForm { flowFormPanel.zIndex(z("flowForm")) }
+            taskDetailsPanel.zIndex(z("taskDetails"))
+            // API e Skills dentro da área do escritório, à esquerda
+            // deslizando, como as outras telas do workspace.
+            if showingAPIs {
+                APIListView(store: store) { showingAPIs = false }.zIndex(z("apis"))
+                    .padding(12)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+            }
+            if showingSkills {
+                SkillListView(store: store) { showingSkills = false }.zIndex(z("skills"))
+                    .padding(12)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+            }
+            if showingModels {
+                ModelLibraryView(store: store) { showingModels = false }.zIndex(z("models"))
+                    .padding(12)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+            }
+            // Notebook do Diretor contido na área da empresa:
+            // quase toda essa área, um pouco menor, com margem
+            // igual dentro dela — sem cobrir a lista lateral de
+            // agentes nem a faixa inferior de status/atividades.
+            if store.directorPanelVisible {
+                Color.black.opacity(0.45)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                DirectorDesktopView(store: store) {
+                    store.directorPanelVisible = false
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .transition(.opacity.combined(with: .scale(scale: 0.985)))
+                .zIndex(z("director"))
+            }
+            brainPanel
+            if let flowID = flowDetailsID,
+               let flow = allFlows.first(where: { $0.id == flowID }) {
+                flowDetailsPanel(flow).zIndex(z("flowDetails"))
+            }
+    }
+
     private var workspace: some View {
         VStack(spacing: 14) {
             ZStack(alignment: .topLeading) {
@@ -7185,63 +7246,7 @@ export default {
                 .transition(.move(edge: .leading).combined(with: .opacity))
                 .zIndex(z("editor"))
             }
-            atasPanel.zIndex(z("atas"))
-            meetingPanel.zIndex(z("meeting"))
-            fiscalPanel.zIndex(z("fiscal"))
-            tiPanel.zIndex(z("ti"))
-            ceoPanel.zIndex(z("ceo"))
-            companyDashboardPanel.zIndex(z("dashboard"))
-            // Salas da empresa no mesmo padrão dos painéis gerais:
-            // dentro da área do escritório, à esquerda deslizando.
-            if showingCompanyRooms {
-                companyRoomsPanel.zIndex(z("rooms"))
-                    .padding(12)
-                    .transition(.move(edge: .leading).combined(with: .opacity))
-            }
-            notificationsPanel.zIndex(z("notifications"))
-            if showingSettings { settingsPanel.zIndex(z("settings")) }
-            infirmaryPanel.zIndex(z("infirmary"))
-            tasksPanel.zIndex(z("tasks"))
-            if showingFlows { flowsPanel.zIndex(z("flows")) }
-            if showingFlowForm { flowFormPanel.zIndex(z("flowForm")) }
-            taskDetailsPanel.zIndex(z("taskDetails"))
-            // API e Skills dentro da área do escritório, à esquerda
-            // deslizando, como as outras telas do workspace.
-            if showingAPIs {
-                APIListView(store: store) { showingAPIs = false }.zIndex(z("apis"))
-                    .padding(12)
-                    .transition(.move(edge: .leading).combined(with: .opacity))
-            }
-            if showingSkills {
-                SkillListView(store: store) { showingSkills = false }.zIndex(z("skills"))
-                    .padding(12)
-                    .transition(.move(edge: .leading).combined(with: .opacity))
-            }
-            if showingModels {
-                ModelLibraryView(store: store) { showingModels = false }.zIndex(z("models"))
-                    .padding(12)
-                    .transition(.move(edge: .leading).combined(with: .opacity))
-            }
-            // Notebook do Diretor contido na área da empresa:
-            // quase toda essa área, um pouco menor, com margem
-            // igual dentro dela — sem cobrir a lista lateral de
-            // agentes nem a faixa inferior de status/atividades.
-            if store.directorPanelVisible {
-                Color.black.opacity(0.45)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                DirectorDesktopView(store: store) {
-                    store.directorPanelVisible = false
-                }
-                .padding(18)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .transition(.opacity.combined(with: .scale(scale: 0.985)))
-                .zIndex(z("director"))
-            }
-            brainPanel
-            if let flowID = flowDetailsID,
-               let flow = allFlows.first(where: { $0.id == flowID }) {
-                flowDetailsPanel(flow).zIndex(z("flowDetails"))
-            }
+            workspacePanels
             }
             .onChange(of: store.detailsVisible) { _, v in if v { bringPanelToFront("details") } }
             .onChange(of: store.tasksPanelVisible) { _, v in if v { bringPanelToFront("tasks") } }

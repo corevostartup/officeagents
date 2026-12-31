@@ -804,6 +804,11 @@ struct OfficeView: View {
         LauncherController.shared.showUpdate(phase)
     }
     private static let githubTokenID = UUID(uuidString: "6F1CE000-0000-4000-8000-000000000001")!
+    private static let cloudflareTokenID = UUID(uuidString: "6F1CE000-0000-4000-8000-000000000002")!
+    @State private var cfTokenDraft = ""
+    @State private var cfTokenSaved = false
+    @State private var cfStatus = ""
+    @AppStorage("remoteActive") private var remoteActive = false
     /// Tela da Empresa: dashboard de setores para Diretor e CEO.
     @State private var showingCompanyDashboard = false
     @State private var highlightedSectorID: String?
@@ -814,6 +819,7 @@ struct OfficeView: View {
     @State private var selectedFiscalRoundID: UUID?
     @State private var selectedCEOReportID: UUID?
     @State private var ceoMissionDraft = ""
+    @State private var ceoDashboardVisible = false
     @State private var sidebarDropTargetID: UUID?
     @State private var editingCompanyName = false
     @State private var companyNameDraft = ""
@@ -3605,17 +3611,41 @@ struct OfficeView: View {
                 }
                 if let ceo {
                     detail("Modelo do CEO", ceo.modelLabel)
-                    // Quadro da empresa, como ele vê do notebook.
-                    HStack(spacing: 6) {
-                        ceoCount("Em andamento", allTasks.filter { $0.status == .running }.count)
-                        ceoCount("Pendentes", allTasks.filter { $0.status == .pending }.count)
-                        ceoCount("Concluídas", allTasks.filter { $0.status == .done }.count)
-                        ceoCount("Com erro", allTasks.filter { $0.status == .failed }.count)
+                    // Quadro de números é informação complementar: fica
+                    // atrás deste botão, na frente da tela, para a Sala
+                    // do CEO ficar enxuta.
+                    Button { ceoDashboardVisible.toggle() } label: {
+                        Label(ceoDashboardVisible ? "Ocultar quadro da empresa" : "Quadro da empresa",
+                              systemImage: "chart.bar.fill")
                     }
-                    HStack(spacing: 6) {
-                        ceoCount("Pautas", store.meetings.filter { !$0.isFinished }.count)
-                        ceoCount("Enfermaria", store.infirmaryRecords.count)
-                        ceoCount("Agentes", store.actors.count)
+                    .buttonStyle(ChromeButton())
+                    .help("Números da empresa: tarefas, pautas, enfermaria e agentes")
+                    if ceoDashboardVisible {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                Text("QUADRO DA EMPRESA")
+                                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(Theme.muted)
+                                Spacer(minLength: 0)
+                                Button { ceoDashboardVisible = false } label: {
+                                    Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted)
+                                }.buttonStyle(.plain)
+                            }
+                            HStack(spacing: 6) {
+                                ceoCount("Em andamento", allTasks.filter { $0.status == .running }.count)
+                                ceoCount("Pendentes", allTasks.filter { $0.status == .pending }.count)
+                                ceoCount("Concluídas", allTasks.filter { $0.status == .done }.count)
+                                ceoCount("Com erro", allTasks.filter { $0.status == .failed }.count)
+                            }
+                            HStack(spacing: 6) {
+                                ceoCount("Pautas", store.meetings.filter { !$0.isFinished }.count)
+                                ceoCount("Enfermaria", store.infirmaryRecords.count)
+                                ceoCount("Agentes", store.actors.count)
+                            }
+                        }
+                        .padding(10)
+                        .background(Theme.panelLight, in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line, lineWidth: 1))
                     }
                     if !store.ceoNotice.isEmpty {
                         Text(store.ceoNotice)
@@ -6223,6 +6253,7 @@ struct OfficeView: View {
     @ViewBuilder
 
     private var settingsPanel: some View {
+        ScrollView {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Configurações").font(.system(size: 16, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
@@ -6266,7 +6297,52 @@ struct OfficeView: View {
             if !updateStatus.isEmpty {
                 Text(updateStatus).font(.system(size: 11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             }
+
+            Divider()
+            Text("Remoto — Empresa Remota").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.text)
+            Text(remoteActive ? "✓ Ativo remotamente: relay publicado e endereço salvo. Gere o código e conecte pelo menu Empresa remota." : "O app roda local sem nada disto. Só configure se quiser assistir esta empresa de outro computador. Servidor gratuito na sua própria conta Cloudflare (plano Free, sem cartão); a cota é sua e você gerencia o uso.")
+                .font(.system(size: 11)).foregroundStyle(remoteActive ? Color.green : Theme.muted).fixedSize(horizontal: false, vertical: true)
+            Text("1. Crie a conta gratuita na Cloudflare (abre no navegador). 2. Crie um token de API com permissão Workers Scripts: Edit e cole abaixo — nunca pedimos nem guardamos sua senha da Cloudflare; o token fica só no cofre do app. 3. Toque em Publicar relay: o endereço é gerado e salvo sozinho.")
+                .font(.system(size: 11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Criar conta Cloudflare grátis") { NSWorkspace.shared.open(URL(string: "https://dash.cloudflare.com/sign-up")!) }.buttonStyle(ChromeButton())
+                Button("Criar token de API") { NSWorkspace.shared.open(URL(string: "https://dash.cloudflare.com/profile/api-tokens")!) }.buttonStyle(ChromeButton())
+            }
+            HStack(spacing: 6) {
+                Image(systemName: cfTokenSaved ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                    .foregroundStyle(cfTokenSaved ? Color.green : Color.orange)
+                Text(cfTokenSaved ? "Token Cloudflare salvo no cofre" : "Nenhum token Cloudflare salvo ainda")
+                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.text)
+                Spacer()
+            }
+            SecureField("Token de API da Cloudflare (não é sua senha)", text: $cfTokenDraft).textFieldStyle(.roundedBorder)
+            HStack {
+                Button("Salvar token no cofre") {
+                    let clean = cfTokenDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if clean.isEmpty { cfStatus = "Cole o token antes de salvar." }
+                    else {
+                        KeychainStore.save(clean, for: Self.cloudflareTokenID)
+                        cfTokenDraft = ""
+                        cfTokenSaved = KeychainStore.hasUsableKey(for: Self.cloudflareTokenID)
+                        cfStatus = cfTokenSaved ? "Token salvo no cofre. Agora toque em Publicar relay." : "Não consegui guardar o token no cofre."
+                    }
+                }.buttonStyle(ChromeButton())
+                Button("Publicar relay") { Task { await publishRelay() } }.buttonStyle(ChromeButton(primary: true))
+            }
+            if !remoteRelayURL.isEmpty {
+                Text("Endereço do relay: \(remoteRelayURL)").font(.system(size: 11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                TextField("Código de pareamento", text: $remotePairingCode).textFieldStyle(.roundedBorder)
+                Button("Gerar código") { remotePairingCode = String(UUID().uuidString.prefix(12)).lowercased() }.buttonStyle(ChromeButton())
+            }
+            Text("Gerar código novo revoga o antigo. Quem assiste usa este código + o nome de usuário dele; quem assiste não precisa de conta Cloudflare.")
+                .font(.system(size: 11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            if !cfStatus.isEmpty {
+                Text(cfStatus).font(.system(size: 11)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            }
             Spacer(minLength: 0)
+        }
         }
         .padding(16).frame(width: 460).frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14))
@@ -6274,6 +6350,119 @@ struct OfficeView: View {
         .padding(12)
         .transition(.move(edge: .leading).combined(with: .opacity))
     }
+
+
+    /// Publica o relay na conta Cloudflare do próprio usuário via API
+    /// oficial, usando o token guardado no cofre. Sem senha, nunca.
+    private func publishRelay() async {
+        guard let token = KeychainStore.load(for: Self.cloudflareTokenID), !token.isEmpty else {
+            cfStatus = "Salve o token de API da Cloudflare no cofre antes de publicar."; return
+        }
+        cfStatus = "Publicando relay na sua conta Cloudflare…"
+        func call(_ method: String, _ path: String, body: Data? = nil, type: String = "application/json") async -> (Int, [String: Any]) {
+            var req = URLRequest(url: URL(string: "https://api.cloudflare.com/client/v4" + path)!)
+            req.httpMethod = method
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            req.setValue(type, forHTTPHeaderField: "Content-Type")
+            req.httpBody = body
+            do {
+                let (data, resp) = try await URLSession.shared.data(for: req)
+                let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+                return ((resp as? HTTPURLResponse)?.statusCode ?? 0, obj)
+            } catch { return (0, ["error": error.localizedDescription]) }
+        }
+        let (ac, accounts) = await call("GET", "/accounts")
+        guard ac == 200, let list = accounts["result"] as? [[String: Any]],
+              let accountID = list.first?["id"] as? String else {
+            cfStatus = "Token recusado ou sem conta acessível. Confira o token (Workers Scripts: Edit) e tente de novo."; return
+        }
+        let metadata: [String: Any] = [
+            "main_module": "worker.js",
+            "compatibility_date": "2026-01-01",
+            "bindings": [["type": "durable_object_namespace", "name": "COMPANY_ROOM", "class_name": "CompanyRoom"]],
+            "migrations": ["new_tag": "v1", "new_sqlite_classes": ["CompanyRoom"]]
+        ]
+        let boundary = "oa-\(UUID().uuidString)"
+        var body = Data()
+        func part(_ name: String, _ filename: String?, _ type: String, _ content: Data) {
+            body.append("--\(boundary)\r\n".data(using: .utf8)!)
+            body.append("Content-Disposition: form-data; name=\"\(name)\"\(filename.map { "; filename=\"\($0)\"" } ?? "")\r\n".data(using: .utf8)!)
+            body.append("Content-Type: \(type)\r\n\r\n".data(using: .utf8)!)
+            body.append(content); body.append("\r\n".data(using: .utf8)!)
+        }
+        part("metadata", nil, "application/json", (try? JSONSerialization.data(withJSONObject: metadata)) ?? Data())
+        part("worker.js", "worker.js", "application/javascript+module", Self.relayWorkerJS.data(using: .utf8)!)
+        body.append("--\(boundary)--\r\n".data(using: .utf8)!)
+        let (pc, pub) = await call("PUT", "/accounts/\(accountID)/workers/scripts/officeagents-relay",
+                                   body: body, type: "multipart/form-data; boundary=\(boundary)")
+        guard pc == 200, (pub["success"] as? Bool) == true else {
+            let errs = (pub["errors"] as? [[String: Any]])?.first?["message"] as? String ?? "erro \(pc)"
+            cfStatus = "Cloudflare recusou publicar: \(errs). Confira a permissão Workers Scripts: Edit do token."; return
+        }
+        _ = await call("PUT", "/accounts/\(accountID)/workers/scripts/officeagents-relay/subdomain",
+                       body: "{\"enabled\":true}".data(using: .utf8))
+        let (sc, sub) = await call("GET", "/accounts/\(accountID)/workers/subdomain")
+        let name = ((sub["result"] as? [String: Any])?["subdomain"] as? String) ?? ""
+        guard sc == 200, !name.isEmpty else {
+            cfStatus = "Relay publicado, mas não li o subdomínio da conta. Cole o endereço workers.dev na tela Empresa remota."; return
+        }
+        remoteRelayURL = "https://officeagents-relay.\(name).workers.dev"
+        if remotePairingCode.isEmpty { remotePairingCode = String(UUID().uuidString.prefix(12)).lowercased() }
+        remoteActive = true
+        cfStatus = "✓ Relay publicado e ativo remotamente: \(remoteRelayURL). Código de pareamento pronto; conecte pelo menu Empresa remota."
+    }
+    private static let relayWorkerJS = #"""
+// OfficeAgents — relay da Empresa Remota (Cloudflare Workers Free)
+// Uma sala por empresa (Durable Object SQLite + WebSocket Hibernation).
+// Host publica snapshot só quando muda; viewers assistem; presença pelo nome.
+export class CompanyRoom {
+  constructor(state) { this.state = state; }
+  async fetch(req) {
+    if (req.headers.get("Upgrade") !== "websocket") return new Response("ws only", {status:426});
+    const url = new URL(req.url);
+    const role = url.searchParams.get("role") || "viewer";
+    const name = (url.searchParams.get("name") || "").slice(0,60);
+    if (!name) return new Response("nome obrigatorio", {status:400});
+    const pair = new WebSocketPair();
+    this.state.acceptWebSocket(pair[1], [role]);
+    pair[1].serializeAttachment({role, name});
+    const snap = await this.state.storage.get("snapshot");
+    if (snap && role === "viewer") pair[1].send(JSON.stringify({type:"snapshot", data:snap}));
+    this.broadcastPresence();
+    return new Response(null, {status:101, webSocket: pair[0]});
+  }
+  viewers() {
+    return this.state.getWebSockets("viewer").map(ws => {
+      try { return ws.deserializeAttachment()?.name; } catch { return null; }
+    }).filter(Boolean);
+  }
+  broadcastPresence() {
+    const msg = JSON.stringify({type:"presence", viewers:this.viewers()});
+    for (const ws of this.state.getWebSockets()) { try { ws.send(msg); } catch {} }
+  }
+  async webSocketMessage(ws, message) {
+    const att = ws.deserializeAttachment() || {};
+    if (att.role !== "host") return; // viewer só assiste (etapa 4 depois)
+    let obj; try { obj = JSON.parse(message); } catch { return; }
+    if (obj.type === "snapshot") {
+      await this.state.storage.put("snapshot", obj.data);
+      const msg = JSON.stringify({type:"snapshot", data:obj.data});
+      for (const v of this.state.getWebSockets("viewer")) { try { v.send(msg); } catch {} }
+    }
+  }
+  async webSocketClose() { this.broadcastPresence(); }
+  async webSocketError() { this.broadcastPresence(); }
+}
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    const room = url.searchParams.get("room") || "";
+    if (!/^[A-Za-z0-9-]{8,64}$/.test(room)) return new Response("room invalida", {status:400});
+    const id = env.COMPANY_ROOM.idFromName(room);
+    return env.COMPANY_ROOM.get(id).fetch(req);
+  }
+};
+"""#
 
     private func checkForUpdate(force: Bool) async {
         if !force && Date().timeIntervalSince1970 - updateLastCheck < 12 * 3600 { return }
@@ -6967,7 +7156,7 @@ struct OfficeView: View {
             .onChange(of: showingAPIs) { _, v in if v { bringPanelToFront("apis") } }
             .onChange(of: showingSkills) { _, v in if v { bringPanelToFront("skills") } }
             .onChange(of: showingModels) { _, v in if v { bringPanelToFront("models") } }
-            .onChange(of: showingSettings) { _, v in if v { bringPanelToFront("settings"); updateTokenSaved = KeychainStore.hasUsableKey(for: Self.githubTokenID) } }
+            .onChange(of: showingSettings) { _, v in if v { bringPanelToFront("settings"); updateTokenSaved = KeychainStore.hasUsableKey(for: Self.githubTokenID); cfTokenSaved = KeychainStore.hasUsableKey(for: Self.cloudflareTokenID) } }
             .onChange(of: store.directorPanelVisible) { _, v in if v { bringPanelToFront("director") } }
             .onChange(of: flowDetailsID) { _, v in if v != nil { bringPanelToFront("flowDetails") } }
             .onChange(of: store.notificationsPanelVisible) { _, v in if v { bringPanelToFront("notifications") } }

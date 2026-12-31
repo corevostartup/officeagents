@@ -1534,6 +1534,20 @@ struct ExternalAPIConfig: Identifiable, Codable, Equatable {
             isEnabled: true)
     }
 
+    /// Kokoro local: narração pt-BR leve e rápida no próprio Mac,
+    /// sem chave nem custo (Apache-2.0, canal monetizado). Padrão
+    /// da narração; VoxCPM2 fica como opção lenta de qualidade.
+    static var kokoroLocal: ExternalAPIConfig {
+        ExternalAPIConfig(
+            name: "Kokoro · Narração local rápida",
+            apiDescription: """
+            Narração em português brasileiro pelo Kokoro-82M rodando neste Mac (grátis, sem chave, licença Apache-2.0 para canal monetizado, gera em segundos). É o motor padrão da ação nativa "narrar": envie o roteiro em "conteudo" e, se quiser, a voz em "voz" — pm_alex (masculina, padrão), pm_santa (masculina) ou pf_dora (feminina). O app chama o serviço local, salva o .wav no Drive e devolve caminho e duração. Estado: GET /health. Se estiver fora, a narração cai para a voz do Mac e isso vem declarado no resultado — avise no relatório qual voz foi usada. Serviço: ~/Library/Application Support/OfficeAgents/Kokoro/iniciar.sh
+            """,
+            baseURL: "http://127.0.0.1:8810",
+            authType: .none,
+            isEnabled: true)
+    }
+
     /// HyperFrames (HeyGen): renderiza vídeo a partir de projeto
     /// HTML/CSS/JS. Autenticação oficial: header X-Api-Key.
     static var hyperFramesHeyGen: ExternalAPIConfig {

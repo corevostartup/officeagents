@@ -7643,6 +7643,10 @@ struct APILibraryView: View {
 
     private var items: [Item] {
         [
+            Item(id: "kokoro", icon: "waveform", title: "Kokoro · Narração local rápida",
+                 detail: "Narração pt-BR leve e rápida no seu Mac (pm_alex, pm_santa, pf_dora). Motor padrão da narração.",
+                 cost: "Grátis · Apache-2.0 · sem chave",
+                 preset: .kokoroLocal, marker: "127.0.0.1:8810"),
             Item(id: "vox", icon: "waveform", title: "VoxCPM2 · Narração local",
                  detail: "Narração em português de alta qualidade, rodando no seu Mac, com clonagem e design de voz.",
                  cost: "Grátis · Apache-2.0 · sem chave",

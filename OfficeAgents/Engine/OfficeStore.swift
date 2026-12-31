@@ -1138,6 +1138,22 @@ refresh()
             saveAPIsAndSkills()
             save()
         }
+        // Kokoro já adicionada: motor padrão de narração, leve e
+        // rápido, vinculada a todos. Excluir não volta (marcador).
+        let kokoroSeedKey = companyKey("kokoroSeeded.v1")
+        if !apis.contains(where: { $0.baseURL.contains("127.0.0.1:8810") }),
+           !UserDefaults.standard.bool(forKey: kokoroSeedKey) {
+            let kokoro = ExternalAPIConfig.kokoroLocal
+            apis.insert(kokoro, at: 0)
+            for actor in engine.actors where !actor.agent.apiIDs.contains(kokoro.id) {
+                var agent = actor.agent
+                agent.apiIDs.append(kokoro.id)
+                engine.edit(agent)
+            }
+            UserDefaults.standard.set(true, forKey: kokoroSeedKey)
+            saveAPIsAndSkills()
+            save()
+        }
         if let data = UserDefaults.standard.data(forKey: skillsKey),
            let saved = try? JSONDecoder().decode([AgentSkillConfig].self, from: data) {
             skills = saved
@@ -4702,17 +4718,45 @@ refresh()
             name = (name as NSString).deletingPathExtension + ".wav"
         }
         let output = uniqueDriveURL(in: folder, fileName: name)
-        // VoxCPM2 local primeiro (qualidade de canal); fora do ar,
-        // cai para a voz do Mac com a troca declarada no resultado.
-        // Heartbeat cobre a espera inteira: baixar/carregar o
-        // modelo pode passar de 10 min e não é o LLM travado.
+        // Kokoro local primeiro: leve, rápido, pt-BR. VoxCPM2 só
+        // sob pedido explícito (voz contém "vox") ou clonagem por
+        // áudio de referência — é lento demais neste Mac para ser
+        // padrão. Fora do ar, voz do Mac como reserva declarada.
+        let wantsVox = (voiceName?.lowercased().contains("vox") ?? false)
+            || (voiceName.map { FileManager.default.fileExists(atPath: $0) } ?? false)
+        if !wantsVox {
+            let kokoroHeartbeat = longActionHeartbeat(
+                agent: agent, task: task,
+                label: "Narração Kokoro local (gerando)")
+            await ensureKokoroService()
+            let kokoroResult = await kokoroNarration(script: script,
+                                                     voiceName: voiceName,
+                                                     output: output)
+            kokoroHeartbeat.cancel()
+            if let kokoro = kokoroResult {
+                recordDriveFile(output, agentName: agent.name,
+                                taskTitle: task.title,
+                                origin: "narração Kokoro local (pt-BR)")
+                var durationText = ""
+                if let audio = try? AVAudioFile(forReading: output),
+                   audio.fileFormat.sampleRate > 0 {
+                    let seconds = Double(audio.length) / audio.fileFormat.sampleRate
+                    durationText = String(format: " Duração: %.1f s — a soma dos data-duration dos clips deve fechar esse tempo.", seconds)
+                }
+                return "Narração Kokoro gerada e salva no Drive: \(output.path) (\(kokoro) bytes, wav 24 kHz).\(durationText) Use esse arquivo em \"arquivos\" da ação hyperframes, com <audio src=\"assets/\(output.lastPathComponent)\"> na composição."
+            }
+        }
+        // VoxCPM2 só quando pedido/clonagem (ver wantsVox acima).
         let voxHeartbeat = longActionHeartbeat(
             agent: agent, task: task,
             label: "Narração VoxCPM2 (baixando/carregando modelo ou gerando)")
-        await ensureVoxCPMService()
-        let voxResult = await voxCPMNarration(script: script,
-                                            voiceName: voiceName,
-                                            output: output)
+        var voxResult: Int? = nil
+        if wantsVox {
+            await ensureVoxCPMService()
+            voxResult = await voxCPMNarration(script: script,
+                                              voiceName: voiceName,
+                                              output: output)
+        }
         voxHeartbeat.cancel()
         if let vox = voxResult {
             recordDriveFile(output, agentName: agent.name,
@@ -4783,7 +4827,52 @@ refresh()
             let seconds = Double(audio.length) / audio.fileFormat.sampleRate
             durationText = String(format: " Duração: %.1f s — a soma dos data-duration dos clips deve fechar esse tempo.", seconds)
         }
-        return "Narração gerada com a VOZ DO MAC (reserva: serviço VoxCPM2 fora do ar em 127.0.0.1:8809) e salva no Drive: \(output.path) (\(size) bytes, wav).\(durationText) Declare no relatório que a voz usada foi a do Mac, não a do VoxCPM2. Use esse arquivo em \"arquivos\" da ação hyperframes, com <audio src=\"assets/\(output.lastPathComponent)\"> na composição."
+        return "Narração gerada com a VOZ DO MAC (reserva: Kokoro local fora do ar em 127.0.0.1:8810) e salva no Drive: \(output.path) (\(size) bytes, wav).\(durationText) Declare no relatório que a voz usada foi a do Mac, não a do Kokoro. Use esse arquivo em \"arquivos\" da ação hyperframes, com <audio src=\"assets/\(output.lastPathComponent)\"> na composição."
+    }
+
+
+    /// Serviço Kokoro fora do ar: sobe sozinho pelo iniciar.sh.
+    private func ensureKokoroService() async {
+        func healthy() async -> Bool {
+            guard let url = URL(string: "http://127.0.0.1:8810/health") else { return false }
+            var req = URLRequest(url: url); req.timeoutInterval = 3
+            return (try? await URLSession.shared.data(for: req)) != nil
+        }
+        if await healthy() { return }
+        let start = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/OfficeAgents/Kokoro/iniciar.sh")
+        guard FileManager.default.fileExists(atPath: start.path) else { return }
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        proc.arguments = [start.path]
+        try? proc.run()
+        for _ in 0..<30 {
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            if await healthy() { return }
+        }
+    }
+
+    /// Chama o Kokoro local; nil = fora do ar/erro (reserva Mac).
+    /// Vozes pt-BR: pm_alex (padrão), pm_santa, pf_dora.
+    private func kokoroNarration(script: String, voiceName: String?,
+                                 output: URL) async -> Int? {
+        guard let url = URL(string: "http://127.0.0.1:8810/narrate") else { return nil }
+        let lower = (voiceName ?? "").lowercased()
+        let voice = ["pm_alex", "pm_santa", "pf_dora"].first { lower.contains($0) }
+            ?? (lower.contains("feminin") || lower.contains("dora") ? "pf_dora"
+                : lower.contains("santa") ? "pm_santa" : "pm_alex")
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 300
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(
+            withJSONObject: ["text": script, "voice": voice, "lang": "pt-br"])
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              data.count > 1000,
+              data.prefix(4) == Data("RIFF".utf8),
+              (try? data.write(to: output)) != nil else { return nil }
+        return data.count
     }
 
     /// Serviço VoxCPM2 fora do ar: sobe sozinho pelo iniciar.sh
@@ -10694,8 +10783,8 @@ refresh()
                                       value: key))
             components.queryItems = items
         }
-        // VoxCPM2 local: /health diz se está no ar e carregado.
-        if components.host == "127.0.0.1", components.port == 8809 {
+        // VoxCPM2/Kokoro local: /health diz se está no ar e carregado.
+        if components.host == "127.0.0.1", components.port == 8809 || components.port == 8810 {
             components.path = "/health"
         }
         // HeyGen: a raiz não prova a chave; /v3/users/me prova.

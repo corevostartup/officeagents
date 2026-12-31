@@ -9307,8 +9307,52 @@ struct DirectorDesktopView: View {
     /// Padrão do sistema: pastas de agentes são subpastas de
     /// "agentes"; a raiz do notebook fica limpa.
     @State private var inAgentsFolder = false
+    @State private var inProjectsFolder = false
     private func isAgentFolder(_ name: String) -> Bool {
         name.contains(" · ") && !name.hasSuffix("· Comum")
+    }
+    /// Nome exibido do agente: sem "Sem projeto ·", só o agente.
+    private func agentDisplayName(_ folder: String) -> String {
+        folder.components(separatedBy: " · ").last ?? folder
+    }
+    private func projectDisplayName(_ folder: String) -> String {
+        folder.components(separatedBy: " · ").first ?? folder
+    }
+    /// Agrupamento só na exibição; nenhum arquivo real é movido.
+    private var groupedAgentFolders: [(name: String, files: [DirectorFile])] {
+        var by: [String: [DirectorFile]] = [:]
+        for f in store.directorFolders where isAgentFolder(f.name) {
+            by[agentDisplayName(f.name), default: []].append(contentsOf: f.files)
+        }
+        return by.map { (name: $0.key, files: $0.value.sorted { $0.modifiedAt > $1.modifiedAt }) }
+            .sorted { $0.name < $1.name }
+    }
+    private var groupedProjectFolders: [(name: String, files: [DirectorFile])] {
+        var by: [String: [DirectorFile]] = [:]
+        for f in store.directorFolders {
+            if f.name.contains(" · ") {
+                let proj = projectDisplayName(f.name)
+                if proj != "Sem projeto" { by[proj, default: []].append(contentsOf: f.files) }
+            } else {
+                by[f.name, default: []].append(contentsOf: f.files)
+            }
+        }
+        return by.map { (name: $0.key, files: $0.value.sorted { $0.modifiedAt > $1.modifiedAt }) }
+            .sorted { $0.name < $1.name }
+    }
+    private func groupedFiles(_ key: String) -> [DirectorFile] {
+        if key.hasPrefix("agentes/") {
+            return groupedAgentFolders.first { $0.name == String(key.dropFirst(8)) }?.files ?? []
+        }
+        if key.hasPrefix("projetos/") {
+            return groupedProjectFolders.first { $0.name == String(key.dropFirst(9)) }?.files ?? []
+        }
+        return store.directorFolders.first { $0.name == key }?.files ?? []
+    }
+    private func displayFolderName(_ key: String) -> String {
+        if key.hasPrefix("agentes/") { return String(key.dropFirst(8)) }
+        if key.hasPrefix("projetos/") { return String(key.dropFirst(9)) }
+        return key
     }
     @State private var selectedFile: DirectorFile?
     @State private var confirmDelete: DirectorFile?
@@ -9318,8 +9362,7 @@ struct DirectorDesktopView: View {
     private var visibleItemCount: Int {
         if selectedFile != nil { return 1 }
         if let openFolder {
-            return store.directorFolders
-                .first { $0.name == openFolder }?.files.count ?? 0
+            return groupedFiles(openFolder).count
         }
         return store.directorFolders.reduce(0) { $0 + $1.files.count }
     }
@@ -9335,24 +9378,31 @@ struct DirectorDesktopView: View {
                         .buttonStyle(ChromeButton())
                 } else if openFolder != nil {
                     Button {
-                        if let openFolder, isAgentFolder(openFolder) {
+                        if let openFolder, openFolder.hasPrefix("agentes/") {
                             self.openFolder = nil
                             inAgentsFolder = true
+                        } else if let openFolder, openFolder.hasPrefix("projetos/") {
+                            self.openFolder = nil
+                            inProjectsFolder = true
                         } else {
                             openFolder = nil
                         }
                         selectedFile = nil
-                    } label: { Label(openFolder.map(isAgentFolder) == true
-                                      ? "agentes" : "Desktop",
+                    } label: { Label(openFolder?.hasPrefix("agentes/") == true
+                                      ? "agentes"
+                                      : openFolder?.hasPrefix("projetos/") == true
+                                      ? "projetos" : "Desktop",
                                       systemImage: "chevron.left") }
                         .buttonStyle(ChromeButton())
-                } else if inAgentsFolder {
-                    Button { inAgentsFolder = false } label: {
+                } else if inAgentsFolder || inProjectsFolder {
+                    Button { inAgentsFolder = false; inProjectsFolder = false } label: {
                         Label("Desktop", systemImage: "chevron.left")
                     }
                     .buttonStyle(ChromeButton())
                 }
-                Label(openFolder ?? (inAgentsFolder ? "agentes" : "Notebook do Diretor"),
+                Label(openFolder.map(displayFolderName)
+                      ?? (inAgentsFolder ? "agentes"
+                          : inProjectsFolder ? "projetos" : "Notebook do Diretor"),
                       systemImage: openFolder == nil ? "laptopcomputer" : "folder.fill")
                     .font(.system(size: 16, weight: .bold, design: .rounded))
                     .lineLimit(1)
@@ -9385,8 +9435,9 @@ struct DirectorDesktopView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.muted)
                 Text(selectedFile?.name
-                     ?? openFolder.map { isAgentFolder($0) ? "agentes / \($0)" : $0 }
+                     ?? openFolder.map { "Desktop / \($0)" }
                      ?? (inAgentsFolder ? "Desktop / agentes"
+                         : inProjectsFolder ? "Desktop / projetos"
                          : "Desktop · Drive de \(store.companyName)"))
                     .font(.system(size: 11, weight: .medium))
                     .lineLimit(1)
@@ -9520,7 +9571,7 @@ struct DirectorDesktopView: View {
                                             .font(.system(size: 11,
                                                           weight: .medium))
                                             .lineLimit(2)
-                                        Text(file.folder)
+                                        Text(displayFolderName(isAgentFolder(file.folder) ? "agentes/" + agentDisplayName(file.folder) : file.folder))
                                             .font(.system(size: 10))
                                             .foregroundStyle(Theme.accent)
                                             .lineLimit(1)
@@ -9544,65 +9595,27 @@ struct DirectorDesktopView: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 118), spacing: 10)],
                           alignment: .leading, spacing: 10) {
                     if inAgentsFolder {
-                    ForEach(store.directorFolders.filter { isAgentFolder($0.name) },
-                            id: \.name) { folder in
-                        Button { openFolder = folder.name } label: {
-                            VStack(spacing: 6) {
-                                Image(systemName: "folder.fill")
-                                    .font(.system(size: 52))
-                                    .foregroundStyle(Color(hex: 0xE8C15A))
-                                Text(folder.name)
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .lineLimit(2).multilineTextAlignment(.center)
-                                Text("\(folder.files.count) arquivo(s)")
-                                    .font(.system(size: 11)).foregroundStyle(Theme.muted)
+                        ForEach(groupedAgentFolders, id: \.name) { folder in
+                            folderCard(name: folder.name, count: folder.files.count) {
+                                openFolder = "agentes/\(folder.name)"
                             }
-                            .frame(maxWidth: .infinity)
-                            .padding(14)
-                            .background(Theme.panelLight,
-                                        in: RoundedRectangle(cornerRadius: 12))
                         }
-                        .buttonStyle(.plain)
-                    }
+                    } else if inProjectsFolder {
+                        ForEach(groupedProjectFolders, id: \.name) { folder in
+                            folderCard(name: folder.name, count: folder.files.count) {
+                                openFolder = "projetos/\(folder.name)"
+                            }
+                        }
                     } else {
-                    // Raiz limpa: pastas gerais + uma única "agentes".
-                    Button { inAgentsFolder = true } label: {
-                        VStack(spacing: 6) {
-                            Image(systemName: "folder.fill")
-                                .font(.system(size: 52))
-                                .foregroundStyle(Color(hex: 0xE8C15A))
-                            Text("agentes")
-                                .font(.system(size: 12, weight: .semibold))
-                                .lineLimit(2).multilineTextAlignment(.center)
-                            Text("\(store.directorFolders.filter { isAgentFolder($0.name) }.count) pasta(s) de agente")
-                                .font(.system(size: 11)).foregroundStyle(Theme.muted)
+                        // Raiz do sistema: só "agentes" e "projetos".
+                        folderCard(name: "agentes",
+                                   count: groupedAgentFolders.reduce(0) { $0 + $1.files.count }) {
+                            inAgentsFolder = true
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(14)
-                        .background(Theme.panelLight,
-                                    in: RoundedRectangle(cornerRadius: 12))
-                    }
-                    .buttonStyle(.plain)
-                    ForEach(store.directorFolders.filter { !isAgentFolder($0.name) },
-                            id: \.name) { folder in
-                        Button { openFolder = folder.name } label: {
-                            VStack(spacing: 6) {
-                                Image(systemName: "folder.fill")
-                                    .font(.system(size: 52))
-                                    .foregroundStyle(Color(hex: 0xE8C15A))
-                                Text(folder.name)
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .lineLimit(2).multilineTextAlignment(.center)
-                                Text("\(folder.files.count) arquivo(s)")
-                                    .font(.system(size: 11)).foregroundStyle(Theme.muted)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(14)
-                            .background(Theme.panelLight,
-                                        in: RoundedRectangle(cornerRadius: 12))
+                        folderCard(name: "projetos",
+                                   count: groupedProjectFolders.reduce(0) { $0 + $1.files.count }) {
+                            inProjectsFolder = true
                         }
-                        .buttonStyle(.plain)
-                    }
                     }
                 }
                 }
@@ -9610,9 +9623,30 @@ struct DirectorDesktopView: View {
         }
     }
 
+    private func folderCard(name: String, count: Int,
+                            action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: "folder.fill")
+                    .font(.system(size: 52))
+                    .foregroundStyle(Color(hex: 0xE8C15A))
+                Text(name)
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(2).multilineTextAlignment(.center)
+                Text("\(count) arquivo(s)")
+                    .font(.system(size: 11)).foregroundStyle(Theme.muted)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(14)
+            .background(Theme.panelLight,
+                        in: RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+    }
+
     @ViewBuilder
     private func folderGrid(_ folder: String) -> some View {
-        let files = store.directorFolders.first { $0.name == folder }?.files ?? []
+        let files = groupedFiles(folder)
         if files.isEmpty {
             Text("Pasta vazia.").font(.system(size: 12)).foregroundStyle(Theme.muted)
             Spacer()

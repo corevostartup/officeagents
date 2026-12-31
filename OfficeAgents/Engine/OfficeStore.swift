@@ -8582,7 +8582,12 @@ refresh()
         case "preencher", "fill", "digitar":
             thinkingBubble(agent, "Preenchendo…")
             let selector = action.seletor ?? ""
-            let text = action.texto ?? ""
+            var text = action.texto ?? ""
+            for marker in [" Objetivo:", " Entrega:"] {
+                if let r = text.range(of: marker) {
+                    text = String(text[..<r.lowerBound])
+                }
+            }
             if selector.isEmpty { return "ERRO: preencher sem campo (seletor)." }
             // Prompt de geração tem que ser o prompt de verdade:
             // palavra de status ("pronto", "ok"...) ou texto curto
@@ -8603,6 +8608,26 @@ refresh()
                                 "Preenchimento recusado: \"\(text)\" não é prompt de geração; nada foi digitado.")
                     return "ERRO: \"\(text)\" NÃO é prompt e nada foi digitado no campo. No Flow/ferramenta de geração, preencher leva o PROMPT DE VERDADE no campo texto: a descrição visual completa do que deve ser gerado (assunto, cena, estilo, luz, enquadramento), montada da tarefa e das conversas anteriores — nunca palavra de status como pronto/ok/feito. Preencha de novo com o prompt completo; o app dá o play sozinho depois de preencher."
                 }
+            }
+            // Editor de cena do Flow: sem clipe selecionado o
+            // "Iniciar geração" fica desabilitado e o prompt morre
+            // escrito. Adiciona o clipe antes de preencher.
+            let sceneJS = """
+            (() => {
+              const btns = [...document.querySelectorAll('button')];
+              const add = btns.find(b => (b.getAttribute('aria-label') || '') === 'Adicionar clipe');
+              const gen = btns.find(b => (b.getAttribute('aria-label') || '') === 'Iniciar geração');
+              const noClip = document.body.innerText.includes('Selecione um clipe para editar');
+              if (add && gen && gen.disabled && noClip) { add.click(); return 'CLIP'; }
+              return 'OK';
+            })()
+            """
+            if let r = try? await webView.evaluateJavaScript(sceneJS) as? String,
+               r == "CLIP" {
+                logTaskStep(agent: agent, task: task,
+                            "Editor de cena sem clipe: cliquei em Adicionar clipe antes do prompt.")
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                await waitBrowserLoad(webView)
             }
             // Baseline assentado: duas leituras com pausa, para
             // imagem antiga que carrega atrasada não parecer nova.

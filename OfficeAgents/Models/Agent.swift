@@ -1588,6 +1588,59 @@ struct ExternalAPIConfig: Identifiable, Codable, Equatable {
             authType: .none,
             isEnabled: true)
     }
+
+    /// FFmpeg local: edição determinística de vídeo (corte,
+    /// junção, escala/crop, mistura narração+música). Sem chave.
+    static var ffmpegEdit: ExternalAPIConfig {
+        ExternalAPIConfig(
+            name: "FFmpeg · Edição de vídeo",
+            apiDescription: """
+            Edição de vídeo local com FFmpeg, sem chave e sem custo. NÃO invente comando de terminal: use a ação nativa "editar_video" com "cenas":[{"arquivo":"/caminho/no/Drive/cena.mp4","duracao":5}], "narracao":"/caminho/narracao.wav" (opcional), "musica":"/caminho/musica.mp3" (opcional, entra baixa sob a narração), "proporcao":"9:16" ou "16:9" e "arquivo":"video-final.mp4". O app monta deterministicamente (escala/crop para 1080x1920 ou 1920x1080, imagem vira clipe pela duração, vídeo é cortado na duração), salva o MP4 no Drive e devolve o caminho; erro vem declarado com a cauda da saída do FFmpeg. Só conclua citando o caminho devolvido.
+            """,
+            baseURL: "https://ffmpeg.org",
+            authType: .none,
+            isEnabled: true)
+    }
+
+    /// VoiceStudio local (app do Diretor): clonagem/design de
+    /// voz via API local. AVISO: modelo padrão OmniVoice tem
+    /// pesos CC-BY-NC (não comercial).
+    static var voiceStudio: ExternalAPIConfig {
+        ExternalAPIConfig(
+            name: "VoiceStudio · Voz local (não comercial)",
+            apiDescription: """
+            VoiceStudio rodando neste Mac (app instalado e aberto pelo Diretor), API local compatível com OpenAI audio na porta 3900: POST /v1/audio/speech com input, voice (perfil salvo) e idioma. AVISO OBRIGATÓRIO: o modelo padrão OmniVoice tem pesos CC-BY-NC, uso NÃO COMERCIAL — nunca use áudio dele em canal monetizado nem venda; serve para teste/laboratório de voz. Pesado em Mac de 8 GB. Não é o motor padrão de narração (esse é o Kokoro). Se o app não estiver aberto, o erro vem declarado; não finja narração.
+            """,
+            baseURL: "http://localhost:3900",
+            authType: .none,
+            isEnabled: true)
+    }
+
+    /// Variante leve do OmniVoice (GGUF quantizada), recomendada
+    /// para Mac M3 8 GB. Mesmo aviso de licença não comercial.
+    static var voiceStudioGGUF: ExternalAPIConfig {
+        ExternalAPIConfig(
+            name: "VoiceStudio GGUF · Voz leve (não comercial)",
+            apiDescription: """
+            Variante leve quantizada (GGUF, ~659-945 MB) do OmniVoice no VoiceStudio local, recomendada para o Mac M3 de 8 GB do Diretor: bem menos memória que o modelo padrão. Mesma API local na porta 3900 (POST /v1/audio/speech). AVISO OBRIGATÓRIO: pesos CC-BY-NC, uso NÃO COMERCIAL — nunca em canal monetizado. Serve para teste de voz; narração do canal continua no Kokoro (padrão) ou VoxCPM2 sob pedido.
+            """,
+            baseURL: "http://127.0.0.1:3900/gguf",
+            authType: .none,
+            isEnabled: true)
+    }
+
+    /// Telegram: canal da CEO com o Diretor fora do app.
+    /// Token do bot criado pelo Diretor, guardado no cofre.
+    static var telegramDirector: ExternalAPIConfig {
+        ExternalAPIConfig(
+            name: "Telegram · Canal com o Diretor",
+            apiDescription: """
+            Canal direto com o Diretor pelo Telegram. Use a ação nativa "mensagem_diretor" com o texto em "conteudo" e "modo":"relatorio" (só envia: relatório do dia, vídeo publicado, aviso) ou "modo":"perguntar" (envia e espera a resposta dele, que volta como instrução). Só pergunte em buraco obrigatório ou contingência esgotada — empresa autônoma não fica chamando o Diretor. Setup (uma vez, feito pelo Diretor): no Telegram, falar com @BotFather, /newbot, copiar o token e colar no cofre desta API; depois mandar /start para o bot criado. Sem token no cofre, o erro vem declarado com esse passo a passo.
+            """,
+            baseURL: "https://api.telegram.org",
+            authType: .bearer,
+            isEnabled: true)
+    }
 }
 
 /// Skill cadastrada: instruções reutilizáveis (estilo SKILL.md —

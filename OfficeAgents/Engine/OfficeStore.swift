@@ -1176,6 +1176,27 @@ refresh()
             saveAPIsAndSkills()
             save()
         }
+        // FFmpeg e Telegram já adicionadas e vinculadas a todos:
+        // edição e canal com o Diretor são parte da empresa; o
+        // agente sabe pelo contexto. Excluir não volta (marcador).
+        for (seedKey, marker, preset) in [
+            (companyKey("ffmpegSeeded.v1"), "ffmpeg.org",
+             ExternalAPIConfig.ffmpegEdit),
+            (companyKey("telegramSeeded.v1"), "api.telegram.org",
+             ExternalAPIConfig.telegramDirector),
+        ] where !apis.contains(where: { $0.baseURL.contains(marker) })
+            && !UserDefaults.standard.bool(forKey: seedKey) {
+            apis.insert(preset, at: 0)
+            for actor in engine.actors
+            where !actor.agent.apiIDs.contains(preset.id) {
+                var agent = actor.agent
+                agent.apiIDs.append(preset.id)
+                engine.edit(agent)
+            }
+            UserDefaults.standard.set(true, forKey: seedKey)
+            saveAPIsAndSkills()
+            save()
+        }
         if let data = UserDefaults.standard.data(forKey: skillsKey),
            let saved = try? JSONDecoder().decode([AgentSkillConfig].self, from: data) {
             skills = saved
@@ -4147,16 +4168,19 @@ refresh()
                     engine.logEvent(agent, "Fluxo: etapa \(step) de \(total) liberada para \(agent.name) — \"\(title)\".")
                     engine.setBubble(agent.id, "Minha vez no fluxo: \(title)",
                                      style: .working, seconds: 20)
-                } else if let retry = flowReserveRetry(failedTaskID: finishedTaskID) {
+                } else if let retry = flowReserveRetry(failedTaskID: finishedTaskID)
+                    ?? contingencyFlowRetry(failedTaskID: finishedTaskID) {
                     agent.tasks[index].dependsOnTaskID = retry.taskID
                     agent.tasks[index].dependsOnAgentID = retry.agentID
                     agent.tasks[index].dependsOnLabel = retry.label
                     agent.tasks[index].log?.append(TaskLogEntry(
-                        text: "Responsável da etapa anterior não conseguiu; reserva \(retry.label) assumiu a etapa. Esta etapa segue aguardando."))
+                        text: "Contingência: etapa anterior não conseguiu; \(retry.label) assumiu por via alternativa (tentativa contada, sem loop). Esta etapa segue aguardando."))
                     engine.logEvent(agent, "Fluxo: reserva assumiu a etapa anterior — \(retry.label).")
                 } else {
                     agent.tasks[index].log?.append(TaskLogEntry(
-                        text: "Fluxo pausado: a etapa anterior (\(label)) não concluiu e não há reserva. Repita ou corrija a etapa anterior; esta etapa não anda com material pela metade."))
+                        text: "Fluxo pausado: contingência esgotada na etapa anterior (\(label)) — teto de tentativas atingido, sem loop e sem gastar mais. Perguntando ao Diretor; esta etapa não anda com material pela metade."))
+                    escalateFlowToDirector(failedTaskID: finishedTaskID,
+                                           dependent: agent.tasks[index])
                     engine.logEvent(agent, "Fluxo pausado na etapa \(step): etapa anterior não concluiu e sem reserva.")
                 }
                 changed = true
@@ -4205,6 +4229,88 @@ refresh()
             return (retry.id, reserve.id, "\(reserve.name): \"\(retry.title)\"")
         }
         return nil
+    }
+
+    /// Contingência autônoma (item 18): etapa falhou e não há
+    /// reserva — o mesmo responsável tenta UMA via alternativa
+    /// por vez, com teto duro: no máximo 2 contingências por
+    /// etapa e 6 por fluxo. Nunca repete a via que falhou e
+    /// nunca entra em loop gastando token. Nil = teto atingido.
+    private func contingencyFlowRetry(failedTaskID: UUID)
+        -> (taskID: UUID, agentID: UUID, label: String)? {
+        for actor in engine.actors {
+            guard let failed = actor.agent.tasks
+                .first(where: { $0.id == failedTaskID }),
+                  failed.status == .failed,
+                  let flowID = failed.flowID else { continue }
+            let flowTasks = engine.actors.flatMap { $0.agent.tasks }
+                .filter { $0.flowID == flowID }
+            let stepTries = flowTasks.filter {
+                $0.flowStep == failed.flowStep
+                    && ($0.log?.contains {
+                        $0.text.hasPrefix("Contingência:")
+                    } ?? false)
+            }.count
+            let flowTries = flowTasks.filter {
+                $0.log?.contains {
+                    $0.text.hasPrefix("Contingência:")
+                } ?? false
+            }.count
+            guard stepTries < 2, flowTries < 6 else { return nil }
+            var retry = AgentTask(title: failed.title,
+                                  instruction: failed.instruction
+                + "\n\nCONTINGÊNCIA (tentativa \(stepTries + 1) de no máximo 2 nesta etapa): a via anterior falhou — \(String(failed.result.prefix(300))). Use uma via DIFERENTE (ex.: API falhou, vá pelo navegador; motor de narração falhou, use outro declarando; ferramenta indisponível, use a equivalente vinculada). Nunca repita a via que falhou, nunca entre em loop. Se esta via também falhar, pare declarado.")
+            retry.flowID = failed.flowID
+            retry.flowStep = failed.flowStep
+            retry.flowTotal = failed.flowTotal
+            retry.flowReserveAgentIDs = failed.flowReserveAgentIDs
+            retry.flowPautaAgentIDs = failed.flowPautaAgentIDs
+            retry.flowStartHour = failed.flowStartHour
+            retry.flowStartMinute = failed.flowStartMinute
+            retry.dependsOnTaskID = failed.dependsOnTaskID
+            retry.dependsOnAgentID = failed.dependsOnAgentID
+            retry.dependsOnLabel = failed.dependsOnLabel
+            retry.flowReleased = failed.flowReleased
+            retry.log = [TaskLogEntry(
+                text: "Contingência: via alternativa após falha (tentativa \(stepTries + 1)/2 da etapa, \(flowTries + 1)/6 do fluxo).")]
+            var owner = actor.agent
+            owner.tasks.append(retry)
+            engine.edit(owner)
+            engine.logEvent(owner, "Contingência no fluxo: \(owner.name) tenta via alternativa na etapa \(failed.flowStep ?? 0).")
+            return (retry.id, owner.id, owner.name)
+        }
+        return nil
+    }
+
+    /// Contingência esgotada: CEO/agente pergunta ao Diretor
+    /// (Telegram se configurado, senão cartão de pergunta) e o
+    /// fluxo aguarda parado, sem gastar token.
+    private func escalateFlowToDirector(failedTaskID: UUID,
+                                        dependent: AgentTask) {
+        guard let owner = engine.actors.first(where: {
+            $0.agent.tasks.contains { $0.id == failedTaskID }
+        })?.agent,
+              let failed = owner.tasks
+                .first(where: { $0.id == failedTaskID }) else { return }
+        let escalatedKey = "flowEscalated.\(failedTaskID.uuidString)"
+        guard !UserDefaults.standard.bool(forKey: escalatedKey) else { return }
+        UserDefaults.standard.set(true, forKey: escalatedKey)
+        let question = "Fluxo travou na etapa \(failed.flowStep ?? 0) (\"\(failed.title)\") e a contingência esgotou as vias sem loop. Último erro: \(String(failed.result.prefix(300))) Como quer seguir?"
+        Task { @MainActor in
+            let sent = await performTelegramMessage(
+                agent: owner, task: failed, text: question,
+                ask: true, linkedAPIs: apis)
+            if sent.hasPrefix("ERRO") {
+                _ = await askUser(agent: owner, task: failed,
+                                  question: question,
+                                  options: ["Tentar de novo",
+                                            "Pular esta etapa",
+                                            "Parar o fluxo"])
+            }
+            logTaskStep(agent: owner, task: failed,
+                        "Diretor chamado após contingência esgotada; fluxo aguardando sem gastar.")
+            save(); refresh()
+        }
     }
 
     private func flowDeliveryText(taskID: UUID) -> String {
@@ -5420,6 +5526,15 @@ refresh()
         var modelo: String?
         var pergunta: String?
         var opcoes: [String]?
+        var cenas: [SceneAction]?
+        var narracao: String?
+        var musica: String?
+        var legenda: String?
+    }
+
+    private struct SceneAction: Decodable {
+        var arquivo: String
+        var duracao: Double?
     }
 
     private struct FlowStepAction: Decodable {
@@ -6157,6 +6272,11 @@ refresh()
         {"acao":"hyperframes","arquivo":"video.mp4","formato":"mp4","fps":30,"arquivos":["/caminho/no/Drive/cena1.jpg","/caminho/no/Drive/narracao.wav"],"conteudo":"HTML completo da composição HyperFrames"}
         PERGUNTA AO DIRETOR: só quando houver um buraco obrigatório na tarefa que só o Diretor pode responder e sem o qual é impossível continuar. Empresa autônoma: decida sozinho tudo que der para decidir; nunca pergunte por confirmação, preferência menor ou autorização repetida. {"acao":"perguntar_usuario","pergunta":"Qual tema?","opcoes":["Opção A","Opção B"]}
         {"acao":"flow_gerar","tipo":"video","proporcao":"9:16","conteudo":"prompt visual completo para o Google Flow"}
+        {"acao":"editar_video","arquivo":"video-final.mp4","proporcao":"9:16","cenas":[{"arquivo":"/caminho/no/Drive/cena1.mp4","duracao":5},{"arquivo":"/caminho/no/Drive/cena2.jpg","duracao":4}],"narracao":"/caminho/no/Drive/narracao.wav","musica":"/caminho/no/Drive/musica.mp3"}
+        EDIÇÃO FFmpeg: montar/cortar/juntar vídeo é a ação nativa "editar_video" (cenas do Drive com duração, narração e música opcionais, proporção 9:16 ou 16:9); nunca invente comando de terminal. Só conclua citando o MP4 devolvido.
+        {"acao":"mensagem_diretor","modo":"relatorio","conteudo":"texto curto para o Diretor no Telegram"}
+        TELEGRAM: "mensagem_diretor" modo "relatorio" só envia; modo "perguntar" envia e espera a resposta do Diretor. Só pergunte em buraco obrigatório ou contingência esgotada.
+        CONTINGÊNCIA SEM LOOP: se uma via falhar (API Flow, motor de narração, ferramenta), tente UMA via alternativa diferente (navegador, outro motor declarado, reserva) e registre a troca; nunca repita a via que falhou, nunca fique tentando em loop gastando token. Esgotadas as vias, pare declarado e pergunte ao Diretor.
         {"acao":"narrar","arquivo":"narracao.wav","conteudo":"texto completo da narração, cena a cena"}
         NARRAÇÃO (voz local do Mac, grátis, sem chave): a ação "narrar" gera o áudio da narração em pt-BR e salva no Drive; só conclua com o caminho devolvido. Para o vídeo final, passe o .wav em "arquivos" da ação hyperframes e inclua na composição um elemento <audio class="clip" src="assets/narracao.wav" data-start="0" data-duration="DURAÇÃO">; o tempo de cada imagem (data-start/data-duration de cada clip) deve acompanhar os trechos da narração.
         {"acao":"transcrever","arquivo":"/caminho/narracao.wav"}
@@ -6508,7 +6628,68 @@ refresh()
                                 "Arquivo do Flow salvo no Drive; tarefa concluída sem ações extras.")
                     return done
                 }
+                if flowOutcome.hasPrefix("ERRO") {
+                    // Contingência (item 18): API falhou, uma única
+                    // via alternativa pelo navegador, sem loop.
+                    logTaskStep(agent: agent, task: task,
+                                "Contingência: API Flow falhou; tentando uma única via alternativa pelo navegador (sem repetir a via que falhou).")
+                    let alt = await contingencyFlowBrowser(
+                        agent: agent, task: task,
+                        prompt: action.conteudo ?? action.texto ?? "")
+                    logTaskStep(agent: agent, task: task, String(alt.prefix(300)))
+                    actionLog.append(cleanOutcomeSummary(alt, limit: 180))
+                    savedFiles.append(contentsOf: existingFilePaths(in: alt)
+                        .filter { !savedFiles.contains($0) })
+                    if artifactDone(), let done = completedWithSavedFile() {
+                        return done
+                    }
+                    conversation += "\n\nResultado da ação:\n\(flowOutcome)\nContingência pelo navegador (tentativa única):\n\(alt)\n\nVias esgotadas nesta etapa: não repita nenhuma das duas. Conclua declarando o erro ou pergunte ao Diretor se for buraco obrigatório."
+                    continue
+                }
                 conversation += "\n\nResultado da ação:\n\(flowOutcome)\n\nContinue: próxima ação em JSON, ou conclua citando o caminho salvo. Não navegue na página do Flow por conta própria."
+            case "editar_video", "ffmpeg", "montar_video":
+                if noSave {
+                    conversation += "\n\nResultado da ação: RECUSADO pelo app. O Diretor pediu SEM SALVAR — não edite nem grave vídeo."
+                    continue
+                }
+                let allowedEdit = await requestActionPermission(
+                    agent: agent, task: task, actionKey: "action:editar_video",
+                    title: "\(agent.name) quer editar o vídeo com FFmpeg",
+                    detail: "Tarefa: \(task.title)\nEdição local e gratuita no seu Mac (FFmpeg), sem chave. O MP4 final cai no Drive dos agentes.")
+                guard allowedEdit else {
+                    conversation += "\n\nResultado da ação: você negou a edição. Conclua registrando isso."
+                    continue
+                }
+                thinkingBubble(agent, "Editando vídeo…")
+                let edited = await performFFmpegEdit(
+                    agent: agent, task: task,
+                    scenes: action.cenas ?? [],
+                    narrationPath: action.narracao,
+                    musicPath: action.musica,
+                    subtitlePath: action.legenda,
+                    proportion: action.proporcao ?? "9:16",
+                    fileName: action.arquivo ?? "video-final.mp4")
+                logTaskStep(agent: agent, task: task, String(edited.prefix(300)))
+                actionLog.append(cleanOutcomeSummary(edited, limit: 180))
+                savedFiles.append(contentsOf: existingFilePaths(in: edited)
+                    .filter { !savedFiles.contains($0) })
+                engine.logEvent(agent, edited)
+                if declaredKind == .video, artifactDone(),
+                   let done = completedWithSavedFile() {
+                    return done
+                }
+                conversation += "\n\nResultado da ação:\n\(edited)\n\nContinue: próxima ação em JSON, ou conclua citando o MP4 salvo. Não repita a mesma edição se falhou; corrija a causa ou declare."
+            case "mensagem_diretor", "telegram", "avisar_diretor":
+                let mode = (action.modo ?? "relatorio").lowercased()
+                thinkingBubble(agent, "Falando com o Diretor…")
+                let sent = await performTelegramMessage(
+                    agent: agent, task: task,
+                    text: action.conteudo ?? action.texto ?? "",
+                    ask: mode == "perguntar",
+                    linkedAPIs: linkedAPIs)
+                logTaskStep(agent: agent, task: task, String(sent.prefix(300)))
+                actionLog.append(cleanOutcomeSummary(sent, limit: 180))
+                conversation += "\n\nResultado da ação:\n\(sent)\n\nContinue a tarefa com isso, sem repetir a mensagem."
             case "hyperframes", "renderizar_video", "video_hyperframes":
                 if noSave {
                     logTaskStep(agent: agent, task: task,
@@ -8389,6 +8570,290 @@ refresh()
     /// a sequência determinística na aba autorizada (preencher com
     /// play confirmado, esperar com heartbeat, salvar o novo no
     /// Drive) e devolve caminho ou erro declarado.
+
+    /// Edição determinística com FFmpeg local (item 15): cenas
+    /// do Drive com duração, narração e música opcionais,
+    /// escala/crop para a proporção, MP4 no Drive. O agente
+    /// nunca inventa comando; erro vem com a cauda da saída.
+    private func performFFmpegEdit(agent: Agent, task: AgentTask,
+                                   scenes: [SceneAction],
+                                   narrationPath: String?,
+                                   musicPath: String?,
+                                   subtitlePath: String?,
+                                   proportion: String,
+                                   fileName: String) async -> String {
+        guard !scenes.isEmpty else {
+            return "ERRO: editar_video sem cenas. Envie cenas com arquivo do Drive e duracao."
+        }
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let ffmpeg = ["\(home)/.local/bin/ffmpeg",
+                      "/opt/homebrew/bin/ffmpeg",
+                      "/usr/local/bin/ffmpeg"]
+            .first { FileManager.default.isExecutableFile(atPath: $0) }
+        guard let ffmpeg else {
+            return "ERRO: FFmpeg não encontrado neste Mac (~/.local/bin/ffmpeg). Nada foi editado."
+        }
+        for scene in scenes {
+            guard isInAgentsDrive(scene.arquivo),
+                  FileManager.default.fileExists(atPath: scene.arquivo)
+            else {
+                return "ERRO: cena fora do Drive ou inexistente: \(scene.arquivo). Nada foi editado."
+            }
+        }
+        for extra in [narrationPath, musicPath, subtitlePath] {
+            if let extra, !extra.isEmpty,
+               !(isInAgentsDrive(extra)
+                 && FileManager.default.fileExists(atPath: extra)) {
+                return "ERRO: arquivo de áudio/legenda fora do Drive ou inexistente: \(extra). Nada foi editado."
+            }
+        }
+        guard let root = await ensureDriveRoot(
+            reason: "\(agent.name) quer editar o vídeo e o Drive dos agentes ainda não tem pasta definida.") else {
+            return "ERRO: pasta do Drive dos agentes não definida; vídeo não editado."
+        }
+        let folder = driveAgentFolder(
+            root: root, project: imageProject(from: task.instruction),
+            agentName: agent.name)
+        var name = fileName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty { name = "video-final.mp4" }
+        if !name.lowercased().hasSuffix(".mp4") {
+            name = (name as NSString).deletingPathExtension + ".mp4"
+        }
+        let output = uniqueDriveURL(in: folder, fileName: name)
+        let vertical = proportion.contains("9:16")
+        let width = vertical ? 1080 : 1920
+        let height = vertical ? 1920 : 1080
+        let imageExts = ["jpg", "jpeg", "png", "webp", "heic"]
+        var args = ["-y"]
+        var durations: [Double] = []
+        for scene in scenes {
+            let duration = min(max(scene.duracao ?? 4, 0.5), 600)
+            durations.append(duration)
+            let ext = (scene.arquivo as NSString).pathExtension.lowercased()
+            if imageExts.contains(ext) {
+                args += ["-loop", "1", "-t", String(duration),
+                         "-i", scene.arquivo]
+            } else {
+                args += ["-t", String(duration), "-i", scene.arquivo]
+            }
+        }
+        let total = durations.reduce(0, +)
+        var narrationIndex: Int? = nil
+        var musicIndex: Int? = nil
+        if let narrationPath, !narrationPath.isEmpty {
+            narrationIndex = scenes.count
+            args += ["-i", narrationPath]
+        }
+        if let musicPath, !musicPath.isEmpty {
+            musicIndex = scenes.count + (narrationIndex == nil ? 0 : 1)
+            args += ["-stream_loop", "-1", "-i", musicPath]
+        }
+        if narrationIndex == nil, musicIndex == nil {
+            args += ["-f", "lavfi", "-i",
+                     "anullsrc=channel_layout=stereo:sample_rate=44100"]
+        }
+        var filters: [String] = []
+        for index in scenes.indices {
+            filters.append(
+                "[\(index):v]scale=\(width):\(height):force_original_aspect_ratio=increase,crop=\(width):\(height),fps=30,setsar=1,format=yuv420p[v\(index)]")
+        }
+        let concatInputs = scenes.indices.map { "[v\($0)]" }.joined()
+        let videoLabel = "[vout]"
+        if let subtitlePath, !subtitlePath.isEmpty {
+            let escaped = subtitlePath
+                .replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: ":", with: "\\:")
+                .replacingOccurrences(of: "'", with: "\\'")
+            filters.append(
+                "\(concatInputs)concat=n=\(scenes.count):v=1:a=0[vcat]")
+            filters.append("[vcat]subtitles='\(escaped)'[vout]")
+        } else {
+            filters.append(
+                "\(concatInputs)concat=n=\(scenes.count):v=1:a=0[vout]")
+        }
+        var audioLabel: String? = nil
+        if let narrationIndex, let musicIndex {
+            filters.append(
+                "[\(musicIndex):a]volume=0.12,atrim=0:\(total)[mus]")
+            filters.append(
+                "[\(narrationIndex):a][mus]amix=inputs=2:duration=first:dropout_transition=0[aout]")
+            audioLabel = "[aout]"
+        } else if let narrationIndex {
+            audioLabel = "\(narrationIndex):a"
+        } else if let musicIndex {
+            filters.append(
+                "[\(musicIndex):a]volume=0.5,atrim=0:\(total)[aout]")
+            audioLabel = "[aout]"
+        }
+        args += ["-filter_complex", filters.joined(separator: ";"),
+                 "-map", videoLabel]
+        if let audioLabel {
+            args += ["-map", audioLabel, "-c:a", "aac", "-b:a", "192k"]
+        } else {
+            args += ["-map", "\(scenes.count):a",
+                     "-c:a", "aac", "-shortest"]
+        }
+        args += ["-c:v", "libx264", "-preset", "medium",
+                 "-crf", "20", "-movflags", "+faststart",
+                 "-t", String(total), output.path]
+        let heartbeat = longActionHeartbeat(
+            agent: agent, task: task,
+            label: "Edição FFmpeg (montando \(scenes.count) cenas)")
+        let result = await runProcess(
+            executable: ffmpeg, arguments: args, directory: folder,
+            extraPath: ["\(home)/.local/bin", "/opt/homebrew/bin"],
+            timeout: 1800)
+        heartbeat.cancel()
+        let size = (try? FileManager.default.attributesOfItem(
+            atPath: output.path)[.size] as? Int) ?? 0
+        guard result.status == 0, size > 0 else {
+            try? FileManager.default.removeItem(at: output)
+            return "ERRO FFmpeg (código \(result.status)): edição não concluída, nenhum MP4 válido. Cauda da saída: \(String(result.output.suffix(600)))"
+        }
+        recordDriveFile(output, agentName: agent.name,
+                        taskTitle: task.title,
+                        origin: "edição FFmpeg local")
+        return "Vídeo editado com FFmpeg e salvo no Drive: \(output.path) (\(size) bytes, \(proportion), \(String(format: "%.1f", total))s, \(scenes.count) cenas\(narrationIndex == nil ? "" : ", narração")\(musicIndex == nil ? "" : ", música baixa sob a narração")). Arquivo: \(output.path)"
+    }
+
+    /// Canal CEO ↔ Diretor no Telegram (item 17): token do bot
+    /// no cofre, chat descoberto no primeiro /start do Diretor.
+    /// Modo perguntar espera a resposta e devolve como instrução.
+    private func performTelegramMessage(agent: Agent, task: AgentTask,
+                                        text: String, ask: Bool,
+                                        linkedAPIs: [ExternalAPIConfig])
+        async -> String {
+        let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !message.isEmpty else {
+            return "ERRO: mensagem_diretor sem texto em conteudo."
+        }
+        guard let api = linkedAPIs.first(where: {
+            $0.baseURL.contains("api.telegram.org")
+        }) ?? apis.first(where: {
+            $0.baseURL.contains("api.telegram.org")
+        }) else {
+            return "ERRO: API Telegram não adicionada. Adicione na Biblioteca de APIs e cole o token do bot no cofre."
+        }
+        guard let token = KeychainStore.load(for: api.id),
+              token.count >= 20 else {
+            return "ERRO: token do bot do Telegram não está no cofre. Setup do Diretor (uma vez): no Telegram, falar com @BotFather, /newbot, copiar o token, colar no cofre da API Telegram no OfficeAgents e mandar /start para o bot criado."
+        }
+        func telegram(_ method: String, _ body: [String: Any])
+            async -> [String: Any]? {
+            guard let url = URL(
+                string: "https://api.telegram.org/bot\(token)/\(method)"),
+                  let data = try? JSONSerialization.data(
+                    withJSONObject: body) else { return nil }
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue("application/json",
+                             forHTTPHeaderField: "Content-Type")
+            request.httpBody = data
+            request.timeoutInterval = 35
+            guard let (responseData, _) = try? await URLSession.shared
+                .data(for: request),
+                  let json = try? JSONSerialization.jsonObject(
+                    with: responseData) as? [String: Any],
+                  json["ok"] as? Bool == true else { return nil }
+            return json
+        }
+        var chatID = UserDefaults.standard.string(
+            forKey: "telegramChatID.v1") ?? ""
+        if chatID.isEmpty {
+            if let updates = await telegram("getUpdates", [:]),
+               let results = updates["result"] as? [[String: Any]],
+               let last = results.last,
+               let msg = last["message"] as? [String: Any],
+               let chat = msg["chat"] as? [String: Any],
+               let id = chat["id"] as? Int {
+                chatID = String(id)
+                UserDefaults.standard.set(chatID,
+                                          forKey: "telegramChatID.v1")
+            }
+        }
+        guard !chatID.isEmpty else {
+            return "ERRO: chat do Diretor não descoberto. O Diretor precisa abrir o bot criado no Telegram e mandar /start uma vez; depois a CEO consegue falar com ele."
+        }
+        let fullText = "🏢 \(agent.name) (OfficeAgents)\n\(message)"
+        guard await telegram("sendMessage",
+                             ["chat_id": chatID, "text": fullText]) != nil
+        else {
+            return "ERRO: Telegram recusou o envio (token inválido ou bot bloqueado). Nada foi enviado."
+        }
+        guard ask else {
+            return "Mensagem enviada ao Diretor no Telegram: \(String(message.prefix(200)))"
+        }
+        // Espera a resposta com heartbeat, teto de ~10 min.
+        let heartbeat = longActionHeartbeat(
+            agent: agent, task: task,
+            label: "Aguardando resposta do Diretor no Telegram")
+        defer { heartbeat.cancel() }
+        var offset = UserDefaults.standard.integer(
+            forKey: "telegramOffset.v1")
+        for _ in 1...60 {
+            if let updates = await telegram(
+                "getUpdates",
+                ["offset": offset, "timeout": 10]),
+               let results = updates["result"] as? [[String: Any]] {
+                for update in results {
+                    if let updateID = update["update_id"] as? Int {
+                        offset = max(offset, updateID + 1)
+                        UserDefaults.standard.set(
+                            offset, forKey: "telegramOffset.v1")
+                    }
+                    if let msg = update["message"] as? [String: Any],
+                       let chat = msg["chat"] as? [String: Any],
+                       String(chat["id"] as? Int ?? 0) == chatID,
+                       let reply = msg["text"] as? String,
+                       !reply.isEmpty, reply != "/start" {
+                        return "Diretor respondeu no Telegram: \(reply)"
+                    }
+                }
+            }
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+        }
+        return "Mensagem enviada ao Diretor no Telegram, sem resposta em ~10 min. Siga decidindo sozinho ou conclua declarando a espera; não reenvie a mesma pergunta em loop."
+    }
+
+    /// Contingência do Flow (item 18): API falhou, uma única
+    /// via alternativa — ler a página e preencher pelo campo
+    /// lido, esperando o arquivo novo. Sem repetir a API.
+    private func contingencyFlowBrowser(agent: Agent, task: AgentTask,
+                                        prompt: String) async -> String {
+        let read = await performBrowserAction(
+            agent: agent, task: task,
+            action: TaskAction(acao: "navegador", operacao: "ler",
+                               aba: "flow"))
+        if read.contains("não está autorizada")
+            || read.contains("não permitido") {
+            return "ERRO contingência: aba do Flow não autorizada para \(agent.name). \(String(read.prefix(300)))"
+        }
+        let filled = await performBrowserAction(
+            agent: agent, task: task,
+            action: TaskAction(
+                acao: "navegador", operacao: "preencher",
+                texto: prompt,
+                seletor: "div[aria-label=\"O que você quer criar?\"]",
+                aba: "flow"))
+        guard filled.contains("GERAÇÃO CONFIRMADA") else {
+            return "ERRO contingência: geração não confirmada também pelo navegador. Estado: \(String(filled.prefix(400)))"
+        }
+        for cycle in 1...10 {
+            logTaskStep(agent: agent, task: task,
+                        "Contingência Flow: geração em andamento, ciclo \(cycle)…")
+            let waited = await performBrowserAction(
+                agent: agent, task: task,
+                action: TaskAction(acao: "navegador",
+                                   operacao: "esperar",
+                                   texto: "60", aba: "flow"))
+            let paths = existingFilePaths(in: waited)
+            if !paths.isEmpty {
+                return "Contingência pelo navegador gerou e salvou no Drive: \(paths[0]). Arquivo: \(paths[0])"
+            }
+        }
+        return "ERRO contingência: geração confirmada pelo navegador, mas nenhum arquivo novo salvo em ~10 min. Nada antigo foi usado."
+    }
+
     private func performFlowGenerate(agent: Agent, task: AgentTask,
                                      prompt: String, tipo: String,
                                      proporcao: String) async -> String {

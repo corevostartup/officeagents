@@ -6879,6 +6879,24 @@ export default {
         }
     }
 
+    /// Cérebro no tamanho do notebook do Diretor: só o grafo
+    /// conectado do cofre Obsidian da empresa.
+    @ViewBuilder
+    private var brainPanel: some View {
+        if store.brainPanelVisible {
+            Color.black.opacity(0.45)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .zIndex(z("brain"))
+            BrainGraphView(store: store) {
+                store.brainPanelVisible = false
+            }
+            .padding(18)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .transition(.opacity.combined(with: .scale(scale: 0.985)))
+            .zIndex(z("brain"))
+        }
+    }
+
     private var workspace: some View {
         VStack(spacing: 14) {
             ZStack(alignment: .topLeading) {
@@ -7219,19 +7237,7 @@ export default {
                 .transition(.opacity.combined(with: .scale(scale: 0.985)))
                 .zIndex(z("director"))
             }
-            // Cérebro no tamanho do notebook do Diretor: só o
-            // grafo conectado do cofre Obsidian da empresa.
-            if store.brainPanelVisible {
-                Color.black.opacity(0.45)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                BrainGraphView(store: store) {
-                    store.brainPanelVisible = false
-                }
-                .padding(18)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .transition(.opacity.combined(with: .scale(scale: 0.985)))
-                .zIndex(z("brain"))
-            }
+            brainPanel
             if let flowID = flowDetailsID,
                let flow = allFlows.first(where: { $0.id == flowID }) {
                 flowDetailsPanel(flow).zIndex(z("flowDetails"))

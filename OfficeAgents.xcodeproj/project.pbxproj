@@ -1,0 +1,44 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		73B675466B2AF904BEC93E06 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Engine/AgentBrain.swift"; sourceTree = "<group>"; };
+		0696C3422D47B92057124E11 = { isa = PBXBuildFile; fileRef = 73B675466B2AF904BEC93E06; };
+		BE69D723FD5604ADC2D130ED = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Engine/OfficeOrchestrator.swift"; sourceTree = "<group>"; };
+		855C85222CC927AA90768AA8 = { isa = PBXBuildFile; fileRef = BE69D723FD5604ADC2D130ED; };
+		EE734DF853DA85E2DD90310E = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Engine/OfficeStore.swift"; sourceTree = "<group>"; };
+		63EA578434CA83B7814240F3 = { isa = PBXBuildFile; fileRef = EE734DF853DA85E2DD90310E; };
+		5FC7EE70D975A7FF587D5F95 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Models/Agent.swift"; sourceTree = "<group>"; };
+		CB9FCE6C0455CF793DCB9580 = { isa = PBXBuildFile; fileRef = 5FC7EE70D975A7FF587D5F95; };
+		DA27ECD833AB984083DE126C = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Scene/OfficeScene.swift"; sourceTree = "<group>"; };
+		64B0C4F25255CB99DFE872A0 = { isa = PBXBuildFile; fileRef = DA27ECD833AB984083DE126C; };
+		42F0EDAFCA6D74FFDE10C072 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Scene/PixelArt.swift"; sourceTree = "<group>"; };
+		92C38C64864CBBBC7405ACAF = { isa = PBXBuildFile; fileRef = 42F0EDAFCA6D74FFDE10C072; };
+		C8A19E4839541880B657D01F = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/AgentEditor.swift"; sourceTree = "<group>"; };
+		C9939A86A4205825476DB930 = { isa = PBXBuildFile; fileRef = C8A19E4839541880B657D01F; };
+		31115E3EFC517E215EA4CB5B = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/OfficeAgentsApp.swift"; sourceTree = "<group>"; };
+		8ABB6C4CA7EA55C9B3181DB8 = { isa = PBXBuildFile; fileRef = 31115E3EFC517E215EA4CB5B; };
+		F41911A7F1908AA7604F1802 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Views/OfficeView.swift"; sourceTree = "<group>"; };
+		AE53EDAC34D1C76DC731DCA8 = { isa = PBXBuildFile; fileRef = F41911A7F1908AA7604F1802; };
+		4FB5962ADE3FED0012F31D5D = { isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		04200CFFD12D083534B07BB1 = { isa = PBXBuildFile; fileRef = 4FB5962ADE3FED0012F31D5D; };
+		7D1043473D55BFA90E8530D3 = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OfficeAgents.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B28B7AF69320201D1CF206EB = { isa = PBXGroup; children = (482182478A3ECD4745BEA917, FBDC4F23F93125BBEEAE800C,); sourceTree = "<group>"; };
+		482182478A3ECD4745BEA917 = { isa = PBXGroup; children = (73B675466B2AF904BEC93E06, BE69D723FD5604ADC2D130ED, EE734DF853DA85E2DD90310E, 5FC7EE70D975A7FF587D5F95, DA27ECD833AB984083DE126C, 42F0EDAFCA6D74FFDE10C072, C8A19E4839541880B657D01F, 31115E3EFC517E215EA4CB5B, F41911A7F1908AA7604F1802, 4FB5962ADE3FED0012F31D5D,); path = OfficeAgents; sourceTree = "<group>"; };
+		FBDC4F23F93125BBEEAE800C = { isa = PBXGroup; children = (7D1043473D55BFA90E8530D3,); name = Products; sourceTree = "<group>"; };
+		BCE16DD0260827ECF338C787 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (0696C3422D47B92057124E11, 855C85222CC927AA90768AA8, 63EA578434CA83B7814240F3, CB9FCE6C0455CF793DCB9580, 64B0C4F25255CB99DFE872A0, 92C38C64864CBBBC7405ACAF, C9939A86A4205825476DB930, 8ABB6C4CA7EA55C9B3181DB8, AE53EDAC34D1C76DC731DCA8,); runOnlyForDeploymentPostprocessing = 0; };
+		0189424A5A60FED329FA868E = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (04200CFFD12D083534B07BB1,); runOnlyForDeploymentPostprocessing = 0; };
+		7561BFB015D8F536760CB671 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		89E1FD6268CC0F221A2BE178 = { isa = XCBuildConfiguration; buildSettings = { SWIFT_VERSION = "5.0"; MACOSX_DEPLOYMENT_TARGET = "14.0"; SDKROOT = "macosx"; CLANG_ENABLE_MODULES = "YES"; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
+		E6DE6C99132752C914FEF632 = { isa = XCBuildConfiguration; buildSettings = { SWIFT_VERSION = "5.0"; MACOSX_DEPLOYMENT_TARGET = "14.0"; SDKROOT = "macosx"; CLANG_ENABLE_MODULES = "YES"; SWIFT_COMPILATION_MODE = "wholemodule"; }; name = Release; };
+		FBD3510CED826C9DAA696E48 = { isa = XCConfigurationList; buildConfigurations = (89E1FD6268CC0F221A2BE178, E6DE6C99132752C914FEF632,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		7082CC0B6FC1282FCEABD07A = { isa = XCBuildConfiguration; buildSettings = { SWIFT_VERSION = "5.0"; MACOSX_DEPLOYMENT_TARGET = "14.0"; SDKROOT = "macosx"; CLANG_ENABLE_MODULES = "YES"; PRODUCT_NAME = "OfficeAgents"; PRODUCT_BUNDLE_IDENTIFIER = "com.officeagents.studio"; GENERATE_INFOPLIST_FILE = "YES"; INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity"; INFOPLIST_KEY_CFBundleDisplayName = "Office Agents"; INFOPLIST_KEY_NSMicrophoneUsageDescription = "Ditar tarefas, pautas e instruções por áudio para os agentes."; INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Transcrever o ditado por áudio em texto nos campos do OfficeAgents."; ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon"; CODE_SIGN_STYLE = "Automatic"; COMBINE_HIDPI_IMAGES = "YES"; SWIFT_EMIT_LOC_STRINGS = "NO"; MARKETING_VERSION = "1.0"; CURRENT_PROJECT_VERSION = "1"; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SYMROOT = "$(PROJECT_DIR)/build"; CONFIGURATION_BUILD_DIR = "$(PROJECT_DIR)/build/$(CONFIGURATION)"; }; name = Debug; };
+		639A7CA24D39909E713B47F7 = { isa = XCBuildConfiguration; buildSettings = { SWIFT_VERSION = "5.0"; MACOSX_DEPLOYMENT_TARGET = "14.0"; SDKROOT = "macosx"; CLANG_ENABLE_MODULES = "YES"; PRODUCT_NAME = "OfficeAgents"; PRODUCT_BUNDLE_IDENTIFIER = "com.officeagents.studio"; GENERATE_INFOPLIST_FILE = "YES"; INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity"; INFOPLIST_KEY_CFBundleDisplayName = "Office Agents"; INFOPLIST_KEY_NSMicrophoneUsageDescription = "Ditar tarefas, pautas e instruções por áudio para os agentes."; INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Transcrever o ditado por áudio em texto nos campos do OfficeAgents."; ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon"; CODE_SIGN_STYLE = "Automatic"; COMBINE_HIDPI_IMAGES = "YES"; SWIFT_EMIT_LOC_STRINGS = "NO"; MARKETING_VERSION = "1.0"; CURRENT_PROJECT_VERSION = "1"; SWIFT_COMPILATION_MODE = "wholemodule"; SYMROOT = "$(PROJECT_DIR)/build"; CONFIGURATION_BUILD_DIR = "$(PROJECT_DIR)/build/$(CONFIGURATION)"; }; name = Release; };
+		DBC1F132A3B6D94B1DF33607 = { isa = XCConfigurationList; buildConfigurations = (7082CC0B6FC1282FCEABD07A, 639A7CA24D39909E713B47F7,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		0E8A3AD980EC179856012B7E = { isa = PBXNativeTarget; buildConfigurationList = DBC1F132A3B6D94B1DF33607; buildPhases = (BCE16DD0260827ECF338C787, 7561BFB015D8F536760CB671, 0189424A5A60FED329FA868E,); buildRules = (); dependencies = (); name = OfficeAgents; productName = OfficeAgents; productReference = 7D1043473D55BFA90E8530D3; productType = "com.apple.product-type.application"; };
+		98F54143AB4E86B28C3AFEE0 = { isa = PBXProject; attributes = { LastUpgradeCheck = 2700; }; buildConfigurationList = FBD3510CED826C9DAA696E48; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base,); mainGroup = B28B7AF69320201D1CF206EB; productRefGroup = FBDC4F23F93125BBEEAE800C; projectDirPath = ""; projectRoot = ""; targets = (0E8A3AD980EC179856012B7E,); };
+	};
+	rootObject = 98F54143AB4E86B28C3AFEE0;
+}

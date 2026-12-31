@@ -1,0 +1,9 @@
+build/
+DerivedData/
+*.zip
+*.log
+keys.json
+.env
+.DS_Store
+xcuserdata/
+*.xcuserstate
